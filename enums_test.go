@@ -45,6 +45,7 @@ func TestEnumWireValues(t *testing.T) {
 		string(SignalReportIncomplete):      "report_incomplete",
 		string(SignalCustomRootCA):          "custom_root_ca",
 		string(SignalSecondaryUserProfile):  "secondary_user_profile",
+		string(SignalPrivateProfile):        "private_profile",
 		// Raw detectors.
 		string(SignalProxy):                            "proxy",
 		string(SignalDatacenterIP):                     "datacenter_ip",
@@ -87,8 +88,8 @@ func TestEnumWireValues(t *testing.T) {
 		string(SignalAttestationDowngrade):             "attestation_downgrade",
 		string(SignalProbeErrors):                      "probe_errors",
 	}
-	if len(cases) != 75 {
-		t.Errorf("%d distinct signal values, want 75: a constant duplicates another", len(cases))
+	if len(cases) != 76 {
+		t.Errorf("%d distinct signal values, want 76: a constant duplicates another", len(cases))
 	}
 	for got, want := range cases {
 		if got != want {

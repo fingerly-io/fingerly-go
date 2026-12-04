@@ -55,6 +55,7 @@ const (
 	SignalReportIncomplete      Signal = "report_incomplete"
 	SignalCustomRootCA          Signal = "custom_root_ca"
 	SignalSecondaryUserProfile  Signal = "secondary_user_profile"
+	SignalPrivateProfile        Signal = "private_profile"
 )
 
 // Raw detectors, reported on an archived EventRiskReport. A group above whose
