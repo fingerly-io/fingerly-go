@@ -168,7 +168,7 @@ Every closed set the API reports is a named string type with a constant per valu
 | `AttestSkippedReason` | `Attestation.AttestSkipped` | `AttestSkippedNotOffered`, `AttestSkippedUnsupported`, `AttestSkippedChallengeUnavailable`, `AttestSkippedKeyError`, `AttestSkippedTimeout`, `AttestSkippedBackoff`, `AttestSkippedInstallUnavailable` |
 | `EventState` | `Event.State` | `EventStatePending`, `EventStateEnriched`, `EventStateUnavailable` |
 | `AnonymityNetwork` | `Event.AnonymityNetwork` | `AnonymityNetworkTor`, `AnonymityNetworkRelay`, `AnonymityNetworkVPN`, `AnonymityNetworkProxy`, `AnonymityNetworkHosting` |
-| Untyped constants | `Event.Agent`, which names apps, crawlers, AI agents and tools too, so keep a default branch | `BrowserBrave`, `BrowserChrome`, `BrowserDuckDuckGo`, `BrowserEdge`, `BrowserFirefox`, `BrowserOpera`, `BrowserSafari`, `BrowserSamsungInternet`, `BrowserVivaldi`, `BrowserYandex` |
+| Untyped constants | `Event.Agent`, which names apps, crawlers, AI agents and tools too, so keep a default branch | `BrowserBrave`, `BrowserChrome`, `BrowserDuckDuckGo`, `BrowserEdge`, `BrowserFirefox`, `BrowserOpera`, `BrowserSafari`, `BrowserSamsungInternet`, `BrowserTor`, `BrowserVivaldi`, `BrowserYandex` |
 | `OperatingSystem` | `Event.OS` | `OSAndroid`, `OSChromeOS`, `OSIOS`, `OSLinux`, `OSMacOS`, `OSWindows` |
 | `DeviceKind` | `Event.DeviceKind` | `DeviceKindDesktop`, `DeviceKindMobile`, `DeviceKindTablet`, `DeviceKindServer` |
 | `SDKPlatform` | `Event.SDKPlatform`, `EventDocumentSDK.Platform` | `SDKPlatformWeb`, `SDKPlatformIOS`, `SDKPlatformAndroid`, `SDKPlatformReactNativeIOS`, `SDKPlatformReactNativeAndroid`, `SDKPlatformFlutterIOS`, `SDKPlatformFlutterAndroid`, `SDKPlatformLynxIOS`, `SDKPlatformLynxAndroid` |

@@ -136,6 +136,7 @@ func TestEnumWireValues(t *testing.T) {
 		{BrowserOpera, "Opera"},
 		{BrowserSafari, "Safari"},
 		{BrowserSamsungInternet, "Samsung Internet"},
+		{BrowserTor, "Tor Browser"},
 		{BrowserVivaldi, "Vivaldi"},
 		{BrowserYandex, "Yandex Browser"},
 		{string(OSAndroid), "Android"},

@@ -337,11 +337,14 @@ const (
 	BrowserChrome     = "Chrome"
 	BrowserDuckDuckGo = "DuckDuckGo"
 	BrowserEdge       = "Edge"
-	// BrowserFirefox: Firefox. Tor Browser presents itself as Firefox.
+	// BrowserFirefox: Firefox, and Tor Browser on Android, which presents itself as Firefox.
 	BrowserFirefox         = "Firefox"
 	BrowserOpera           = "Opera"
 	BrowserSafari          = "Safari"
 	BrowserSamsungInternet = "Samsung Internet"
+	// BrowserTor: Tor Browser. Its version is that of the Firefox it is built
+	// on.
+	BrowserTor = "Tor Browser"
 	// BrowserVivaldi: Vivaldi, when its user lets it name itself.
 	BrowserVivaldi = "Vivaldi"
 	BrowserYandex  = "Yandex Browser"
