@@ -326,3 +326,151 @@ const (
 	WebhookEnvironmentLive WebhookEnvironment = "live"
 	WebhookEnvironmentTest WebhookEnvironment = "test"
 )
+
+// The browsers Event.Agent can name, as plain strings. That field also names
+// apps, crawlers, AI agents and tools, so it is not a closed set: compare
+// with these and let any other value through.
+const (
+	BrowserBrave = "Brave"
+	// BrowserChrome: Chrome, and a browser that names itself nowhere, such as
+	// Vivaldi by default.
+	BrowserChrome     = "Chrome"
+	BrowserDuckDuckGo = "DuckDuckGo"
+	BrowserEdge       = "Edge"
+	// BrowserFirefox: Firefox. Tor Browser presents itself as Firefox.
+	BrowserFirefox         = "Firefox"
+	BrowserOpera           = "Opera"
+	BrowserSafari          = "Safari"
+	BrowserSamsungInternet = "Samsung Internet"
+	// BrowserVivaldi: Vivaldi, when its user lets it name itself.
+	BrowserVivaldi = "Vivaldi"
+	BrowserYandex  = "Yandex Browser"
+)
+
+// OperatingSystem is an operating system Event.OS can name, without a
+// release.
+type OperatingSystem string
+
+const (
+	OSAndroid  OperatingSystem = "Android"
+	OSChromeOS OperatingSystem = "ChromeOS"
+	// OSIOS: iOS and iPadOS.
+	OSIOS   OperatingSystem = "iOS"
+	OSLinux OperatingSystem = "Linux"
+	// OSMacOS: macOS. An iPad asking for desktop sites also says macOS.
+	OSMacOS   OperatingSystem = "macOS"
+	OSWindows OperatingSystem = "Windows"
+)
+
+// SDKPlatform is an SDK Event.SDKPlatform can name. It is finer than the
+// scoring profile in Event.Platform: a Flutter app on iOS is scored as
+// RiskPlatformIOS.
+type SDKPlatform string
+
+const (
+	// SDKPlatformWeb is the browser SDK, and the framework packages built on
+	// it.
+	SDKPlatformWeb SDKPlatform = "web"
+	// SDKPlatformIOS is the iOS SDK.
+	SDKPlatformIOS SDKPlatform = "ios"
+	// SDKPlatformAndroid is the Android SDK.
+	SDKPlatformAndroid SDKPlatform = "android"
+	// SDKPlatformReactNativeIOS: React Native on iOS.
+	SDKPlatformReactNativeIOS SDKPlatform = "react-native-ios"
+	// SDKPlatformReactNativeAndroid: React Native on Android.
+	SDKPlatformReactNativeAndroid SDKPlatform = "react-native-android"
+	// SDKPlatformFlutterIOS: Flutter on iOS.
+	SDKPlatformFlutterIOS SDKPlatform = "flutter-ios"
+	// SDKPlatformFlutterAndroid: Flutter on Android.
+	SDKPlatformFlutterAndroid SDKPlatform = "flutter-android"
+	// SDKPlatformLynxIOS: Lynx on iOS.
+	SDKPlatformLynxIOS SDKPlatform = "lynx-ios"
+	// SDKPlatformLynxAndroid: Lynx on Android.
+	SDKPlatformLynxAndroid SDKPlatform = "lynx-android"
+)
+
+// DeviceKind is what the fingerprint was taken on.
+type DeviceKind string
+
+const (
+	// DeviceKindDesktop is a desktop or laptop.
+	DeviceKindDesktop DeviceKind = "desktop"
+	// DeviceKindMobile is a phone.
+	DeviceKindMobile DeviceKind = "mobile"
+	// DeviceKindTablet is a tablet.
+	DeviceKindTablet DeviceKind = "tablet"
+	// DeviceKindServer is a client with no device at all.
+	DeviceKindServer DeviceKind = "server"
+)
+
+// RefusalReason says why identify requests were refused: the reason of an
+// identification.refused webhook.
+type RefusalReason string
+
+const (
+	// RefusalExpiredKey: the key has expired.
+	RefusalExpiredKey RefusalReason = "expired_key"
+	// RefusalRevokedKey: the key was revoked.
+	RefusalRevokedKey RefusalReason = "revoked_key"
+	// RefusalOriginNotAllowed: the site is not among the key's allowed
+	// origins.
+	RefusalOriginNotAllowed RefusalReason = "origin_not_allowed"
+	// RefusalSecretKeyInApp: a secret key was sent from a mobile app.
+	RefusalSecretKeyInApp RefusalReason = "secret_key_in_app"
+	// RefusalAppNotConfigured: the production key names no app for the
+	// platform.
+	RefusalAppNotConfigured RefusalReason = "app_not_configured"
+	// RefusalAppNotAllowed: the app is not among the key's allowed apps.
+	RefusalAppNotAllowed RefusalReason = "app_not_allowed"
+	// RefusalOrganizationSuspended: the organization is suspended or closed.
+	RefusalOrganizationSuspended RefusalReason = "organization_suspended"
+	// RefusalBillingBlocked: billing is blocked.
+	RefusalBillingBlocked RefusalReason = "billing_blocked"
+	// RefusalNoCredit: the organization is out of credit.
+	RefusalNoCredit RefusalReason = "no_credit"
+	// RefusalRateLimited: a rate limit was exceeded; scope says which.
+	RefusalRateLimited RefusalReason = "rate_limited"
+)
+
+// RateLimitScope names the limit that refused a request:
+// APIError.RateLimitScope, and the scope of an identification.refused webhook
+// for rate_limited.
+type RateLimitScope string
+
+const (
+	// RateLimitScopeKey is the key's own limit.
+	RateLimitScopeKey RateLimitScope = "key"
+	// RateLimitScopeOrganization is the organization's limit.
+	RateLimitScopeOrganization RateLimitScope = "organization"
+	// RateLimitScopeOrganizationNonproduction is the organization's limit on
+	// staging and development traffic together.
+	RateLimitScopeOrganizationNonproduction RateLimitScope = "organization_nonproduction"
+	// RateLimitScopeOrganizationReserve: the share of the organization's limit
+	// that is kept for production.
+	RateLimitScopeOrganizationReserve RateLimitScope = "organization_reserve"
+	// RateLimitScopeProjectShare is the project's share of the organization's
+	// limit.
+	RateLimitScopeProjectShare RateLimitScope = "project_share"
+	// RateLimitScopeAddress is one visitor address sending too fast with a
+	// public key.
+	RateLimitScopeAddress RateLimitScope = "address"
+	// RateLimitScopeDaily is the organization's daily allowance, renewed at
+	// the next UTC day. Only agent sightings have one.
+	RateLimitScopeDaily RateLimitScope = "daily"
+)
+
+// BillingStatus is an organization's billing status: previous_status and
+// current_status of a billing.status_changed webhook.
+type BillingStatus string
+
+const (
+	// BillingStatusFree is no payment method on file. Traffic is paid from
+	// credit.
+	BillingStatusFree BillingStatus = "free"
+	// BillingStatusActive: a payment method is on file.
+	BillingStatusActive BillingStatus = "active"
+	// BillingStatusPastDue: a payment failed. Traffic is still accepted.
+	BillingStatusPastDue BillingStatus = "past_due"
+	// BillingStatusBlocked: identify requests are refused.
+	BillingStatusBlocked BillingStatus = "blocked"
+)

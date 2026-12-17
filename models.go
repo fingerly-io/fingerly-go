@@ -60,8 +60,8 @@ type Attestation struct {
 
 // EventDocumentSDK identifies the client SDK recorded in an archived document.
 type EventDocumentSDK struct {
-	Platform string `json:"platform"`
-	Version  string `json:"version"`
+	Platform SDKPlatform `json:"platform"`
+	Version  string      `json:"version"`
 }
 
 // EventRiskTrigger is one raw detector recorded inside an archived risk report.
@@ -125,7 +125,7 @@ type Event struct {
 	// called itself. They differ: react-native-ios reports itself as such and
 	// is scored as RiskPlatformIOS.
 	Platform    RiskPlatform `json:"platform"`
-	SDKPlatform string       `json:"sdk_platform"`
+	SDKPlatform SDKPlatform  `json:"sdk_platform"`
 	SDKVersion  string       `json:"sdk_version"`
 
 	Origin  string `json:"origin,omitempty"`
@@ -147,10 +147,16 @@ type Event struct {
 	// Empty on an ordinary consumer connection, which is most of them.
 	AnonymityNetwork AnonymityNetwork `json:"anonymity_network,omitempty"`
 
-	Agent        string `json:"agent,omitempty"`
+	// Agent is the browser, such as BrowserChrome. It also names apps,
+	// crawlers, AI agents and tools, so it is an open string.
+	Agent string `json:"agent,omitempty"`
+	// AgentVersion is the browser's major version.
 	AgentVersion string `json:"agent_version,omitempty"`
-	OS           string `json:"os,omitempty"`
-	DeviceKind   string `json:"device_kind,omitempty"`
+	// OS is the operating system without a release, such as OSWindows.
+	OS OperatingSystem `json:"os,omitempty"`
+	// DeviceKind is DeviceKindDesktop, DeviceKindMobile, DeviceKindTablet or
+	// DeviceKindServer.
+	DeviceKind DeviceKind `json:"device_kind,omitempty"`
 	// VisitorKind is VisitorKindHuman, VisitorKindAIBot, VisitorKindAutomation
 	// or VisitorKindSearchCrawler.
 	VisitorKind VisitorKind `json:"visitor_kind,omitempty"`

@@ -1505,7 +1505,7 @@ func TestSightingsPostsTheItemsWithTheSecretKey(t *testing.T) {
 func TestSightingsMapsA429WithItsScope(t *testing.T) {
 	api := newSightingsAPI(t)
 	api.setRespond(answerStatus(http.StatusTooManyRequests, "rate_limited",
-		map[string]string{"Retry-After": "120", "Fingerly-RateLimit-Scope": RateLimitScopeDaily}))
+		map[string]string{"Retry-After": "120", "Fingerly-RateLimit-Scope": string(RateLimitScopeDaily)}))
 	client := New(testSecretKey, WithEndpoint(api.server.URL), WithAllowInsecureLoopback())
 	_, err := client.Agents.Sightings(context.Background(), []AgentSighting{{ClientIP: "198.51.100.1"}})
 	var apiErr *APIError
