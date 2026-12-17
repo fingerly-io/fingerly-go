@@ -100,6 +100,7 @@ const (
 	SignalWebTicketMissing                 Signal = "web_ticket_missing"
 	SignalWebTicketInvalid                 Signal = "web_ticket_invalid"
 	SignalIncognito                        Signal = "incognito"
+	SignalPrivateRecurrence                Signal = "private_recurrence"
 	SignalAttestationDowngrade             Signal = "attestation_downgrade"
 	SignalProbeErrors                      Signal = "probe_errors"
 )

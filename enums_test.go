@@ -85,11 +85,12 @@ func TestEnumWireValues(t *testing.T) {
 		string(SignalWebTicketMissing):                 "web_ticket_missing",
 		string(SignalWebTicketInvalid):                 "web_ticket_invalid",
 		string(SignalIncognito):                        "incognito",
+		string(SignalPrivateRecurrence):                "private_recurrence",
 		string(SignalAttestationDowngrade):             "attestation_downgrade",
 		string(SignalProbeErrors):                      "probe_errors",
 	}
-	if len(cases) != 76 {
-		t.Errorf("%d distinct signal values, want 76: a constant duplicates another", len(cases))
+	if len(cases) != 77 {
+		t.Errorf("%d distinct signal values, want 77: a constant duplicates another", len(cases))
 	}
 	for got, want := range cases {
 		if got != want {
