@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.0
+
+- Names every fixed value that had no constant yet: `OperatingSystem`,
+  `SDKPlatform`, `RefusalReason`, `RateLimitScope`, `BillingStatus` and
+  `DeviceKind`, and the browsers as `BrowserChrome`, `BrowserSafari` and so on.
+- An event's agent names apps, crawlers, AI agents and tools as well as
+  browsers, so it stays a string: compare it with the browser constants and let
+  any other name through.
+- Breaking: `Event.OS`, `Event.DeviceKind`, `Event.SDKPlatform`,
+  `EventDocumentSDK.Platform` and `APIError.RateLimitScope` are named types,
+  and `RateLimitScopeDaily` is a constant of one. Comparing with a constant or
+  a string literal is unchanged.
+
 ## 0.5.3
 
 - Names the `private_recurrence` signal, in the `incognito_mode` group: private
