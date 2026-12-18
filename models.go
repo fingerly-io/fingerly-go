@@ -191,17 +191,14 @@ type Event struct {
 }
 
 // AIAgent is the AI agent behind an event whose VisitorKind is
-// VisitorKindAIBot: who operates it, what its traffic is for and how far its
-// claim was checked.
+// VisitorKindAIBot: who operates it, what its traffic is for and whether its
+// claim was confirmed.
 //
-// The agent is named by a Web Bot Auth signature when the request carried
-// one, otherwise by its user agent. Verification says how far that was
-// checked: AIVerificationSignature (the operator's published key signed the
-// request) or AIVerificationIPList (the address is inside the operator's
-// published ranges), with result AIVerificationPass, AIVerificationFail (the
-// name was borrowed), or AIVerificationNotAttempted with method
-// AIVerificationNone (the operator publishes nothing to check against, or it
-// could not be checked; the name is then only the client's claim).
+// Verification.Result is AIVerificationPass (confirmed to come from the
+// operator it names), AIVerificationFail (the name is borrowed: the request
+// did not come from that operator) or AIVerificationNotAttempted with method
+// AIVerificationNone (it could not be confirmed; the name is only the
+// client's claim). Verification.Method names which check confirmed it.
 //
 // ID and Provider are what code compares, against the AIAgentID and
 // AIProvider constants; Name and ProviderName are display text that can
@@ -233,16 +230,15 @@ type AIAgent struct {
 	// Runtime is AIRuntimeProviderCloud, AIRuntimeHostedBrowser or
 	// AIRuntimeUserDevice.
 	Runtime AIRuntime `json:"runtime"`
-	// Declared is true when the agent named itself, in its user agent or a
-	// signature.
+	// Declared is true when the agent named itself.
 	Declared bool `json:"declared"`
-	// Verification is how the claimed identity was checked, and what that
-	// found.
+	// Verification is whether the claimed identity was confirmed, and by
+	// which check.
 	Verification AIVerification `json:"verification"`
 }
 
-// AIVerification is how an AI agent's claimed identity was checked, and what
-// that found.
+// AIVerification is whether an AI agent's claimed identity was confirmed,
+// and by which check.
 type AIVerification struct {
 	// Method is AIVerificationSignature, AIVerificationIPList,
 	// AIVerificationReverseDNS or AIVerificationNone.

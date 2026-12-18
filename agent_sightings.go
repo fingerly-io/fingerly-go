@@ -371,7 +371,7 @@ func (s *AgentSightings) resolveClientIP(r *http.Request) (address string, panic
 	return s.clientIP(r), false
 }
 
-// signatureHeader reads one Web Bot Auth header as the proxy forwards it:
+// signatureHeader reads one Signature header as the proxy forwards it:
 // repeated lines joined as one field list, and left out over 4096 bytes as
 // sent. An empty or whitespace-only header, repeated empty lines included, is
 // absent. It returns the header as received, for the key, and as sent.
@@ -407,7 +407,8 @@ func asSent(value string) string {
 // AgentUnknown when it holds no unexpired answer. It never waits on the
 // network and never fails; serve an AgentUnknown request as usual.
 //
-// A signed request is checked every time, so it is always AgentUnknown here.
+// A request carrying Signature and Signature-Input is never remembered, so
+// it is always AgentUnknown here.
 func (s *AgentSightings) Lookup(r *http.Request) AgentAnswer {
 	sighting, ok := s.sightingOf(r)
 	if !ok {

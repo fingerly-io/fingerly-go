@@ -317,29 +317,34 @@ const (
 	AIRuntimeUserDevice AIRuntime = "user_device"
 )
 
-// AIVerificationMethod is how an AI agent's claimed identity was checked.
+// AIVerificationMethod names which check confirmed an AI agent's claimed
+// identity.
 type AIVerificationMethod string
 
 const (
-	// AIVerificationSignature is a signed request.
+	// AIVerificationSignature is the method value "signature".
 	AIVerificationSignature AIVerificationMethod = "signature"
-	// AIVerificationIPList is the operator's published address ranges.
+	// AIVerificationIPList is the method value "ip_list".
 	AIVerificationIPList AIVerificationMethod = "ip_list"
-	// AIVerificationReverseDNS is a reverse lookup confirmed forward.
+	// AIVerificationReverseDNS is the method value "reverse_dns".
 	AIVerificationReverseDNS AIVerificationMethod = "reverse_dns"
-	// AIVerificationNone is no check at all.
+	// AIVerificationNone means no check confirmed it.
 	AIVerificationNone AIVerificationMethod = "none"
 )
 
-// AIVerificationResult is what checking an AI agent's claimed identity found.
+// AIVerificationResult is whether an AI agent's claimed identity was
+// confirmed.
 type AIVerificationResult string
 
 const (
-	// AIVerificationPass means the claim held.
+	// AIVerificationPass means it was confirmed to come from the operator it
+	// names.
 	AIVerificationPass AIVerificationResult = "pass"
-	// AIVerificationFail means it was checked and did not hold.
+	// AIVerificationFail means the name is borrowed: the request did not come
+	// from that operator.
 	AIVerificationFail AIVerificationResult = "fail"
-	// AIVerificationNotAttempted means no check ran.
+	// AIVerificationNotAttempted means it could not be confirmed; the name is
+	// only the client's claim.
 	AIVerificationNotAttempted AIVerificationResult = "not_attempted"
 )
 

@@ -26,13 +26,13 @@ type AgentSighting struct {
 	// ClientIP is one IPv4 or IPv6 literal from your trusted client-IP source,
 	// never a forwarded list.
 	ClientIP string `json:"client_ip"`
-	// Host is the Host the request was sent to, which a signing agent signs.
+	// Host is the Host the request was sent to.
 	// AgentSightings leaves out one over 4096 bytes.
 	Host string `json:"host,omitempty"`
 	// Method is the request method; the API reads an empty one as GET.
 	Method string `json:"method,omitempty"`
-	// Signature, SignatureInput and SignatureAgent are the Web Bot Auth
-	// headers, when the request had them. Each at most 4096 bytes.
+	// Signature, SignatureInput and SignatureAgent are the Signature,
+	// Signature-Input and Signature-Agent headers, when the request had them. Each at most 4096 bytes.
 	Signature      string `json:"signature,omitempty"`
 	SignatureInput string `json:"signature_input,omitempty"`
 	SignatureAgent string `json:"signature_agent,omitempty"`
@@ -59,8 +59,9 @@ type AgentSightingsAnswer struct {
 // request; treat that as "serve as usual".
 type AgentAnswer struct {
 	// TTL is how many seconds this answer may be reused for the exact same
-	// user agent, address and Signature-Agent; 0 for a signed request, which
-	// is checked every time, and for a request the server could not use.
+	// user agent, address and Signature-Agent; 0 for a request carrying
+	// Signature and Signature-Input, and for a request the server could not
+	// use.
 	TTL int `json:"ttl"`
 	// VisitorKind is VisitorKindHuman, VisitorKindAIBot, VisitorKindAutomation
 	// or VisitorKindSearchCrawler; VisitorKindUnknown for a request the
@@ -71,8 +72,8 @@ type AgentAnswer struct {
 	// Agent is the agent's name where the server knows it, such as GPTBot or
 	// Googlebot. Empty for a person's browser.
 	Agent string `json:"agent,omitempty"`
-	// AI is who operates the agent, what its traffic is for and how far its
-	// claim was checked. Present only when VisitorKind is VisitorKindAIBot.
+	// AI is who operates the agent, what its traffic is for and whether its
+	// claim was confirmed. Present only when VisitorKind is VisitorKindAIBot.
 	AI *AIAgent `json:"ai,omitempty"`
 }
 

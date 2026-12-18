@@ -89,7 +89,7 @@
   `AIRuntime` and `AIVerification` (`AIVerificationMethod` and
   `AIVerificationResult`), and the `Kind`, `AIProvider` and `AIPurpose`
   filters on `EventListParams`.
-- The proxy forwards the Web Bot Auth `Signature`, `Signature-Input` and
+- The proxy forwards the `Signature`, `Signature-Input` and
   `Signature-Agent` headers, each up to 4096 bytes.
 - Added `SignalAISpoofed` and `SignalIdentityObfuscated`.
 - Breaking: `Event.VisitorKind` is a `VisitorKind`, with a constant per

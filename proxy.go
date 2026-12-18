@@ -55,8 +55,8 @@ var clientMetadataHeaders = []string{
 	"Sec-CH-UA-Platform",
 }
 
-// signatureHeaders are the Web Bot Auth headers an AI agent's browser signs
-// the request with, forwarded when present and at most
+// signatureHeaders are the Signature, Signature-Input and Signature-Agent
+// headers, forwarded when present and at most
 // maxSignatureHeaderBytes. The API ignores a longer one, so it is dropped here
 // rather than refused.
 var signatureHeaders = []string{
