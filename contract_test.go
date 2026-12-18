@@ -144,11 +144,13 @@ func TestReadsTheAIAgentFixture(t *testing.T) {
 		t.Errorf("visitor kind is %q", event.VisitorKind)
 	}
 	want := AIAgent{
-		Name:     "ChatGPT-User",
-		Provider: "OpenAI",
-		Purpose:  AIPurposeUserFetch,
-		Runtime:  AIRuntimeProviderCloud,
-		Declared: true,
+		ID:           AIAgentIDChatGPTUser,
+		Name:         "ChatGPT-User",
+		Provider:     AIProviderOpenAI,
+		ProviderName: "OpenAI",
+		Purpose:      AIPurposeUserFetch,
+		Runtime:      AIRuntimeProviderCloud,
+		Declared:     true,
 		Verification: AIVerification{
 			Method: AIVerificationNone,
 			Result: AIVerificationNotAttempted,
@@ -170,6 +172,57 @@ func TestAnEventThatIsNotAnAIAgentHasNoAI(t *testing.T) {
 	}
 }
 
+// An agent that did not name itself comes without id and provider; it still
+// carries its display text.
+func TestAnUndeclaredAIAgentHasNoIdentifiers(t *testing.T) {
+	var body map[string]any
+	if err := json.Unmarshal(responseFixture(t, "ai_agent"), &body); err != nil {
+		t.Fatalf("decode fixture: %v", err)
+	}
+	body["ai"] = map[string]any{
+		"name": "AI agent", "provider_name": "Unknown", "declared": false,
+		"purpose": "agent", "runtime": "user_device",
+		"verification": map[string]any{"method": "none", "result": "not_attempted"},
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	rec := newRecorder(t, respondRaw(http.StatusOK, raw))
+	event, err := testClient(rec).Events.Get(context.Background(), "id")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	want := AIAgent{
+		Name:         "AI agent",
+		ProviderName: "Unknown",
+		Purpose:      AIPurposeAgent,
+		Runtime:      AIRuntimeUserDevice,
+		Verification: AIVerification{Method: AIVerificationNone, Result: AIVerificationNotAttempted},
+	}
+	if event.AI == nil || *event.AI != want {
+		t.Fatalf("ai is %+v, want %+v", event.AI, want)
+	}
+
+	// Encoding it again leaves the absent identifiers out.
+	encoded, err := json.Marshal(event.AI)
+	if err != nil {
+		t.Fatalf("encode ai: %v", err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(encoded, &fields); err != nil {
+		t.Fatalf("decode ai: %v", err)
+	}
+	for _, name := range []string{"id", "provider"} {
+		if _, present := fields[name]; present {
+			t.Errorf("%s is present in %s", name, encoded)
+		}
+	}
+	if fields["provider_name"] != "Unknown" {
+		t.Errorf("provider_name is missing from %s", encoded)
+	}
+}
+
 func TestAIAgentKeepsValuesANewerServerAdds(t *testing.T) {
 	var body map[string]any
 	if err := json.Unmarshal(responseFixture(t, "ai_agent"), &body); err != nil {
@@ -177,8 +230,8 @@ func TestAIAgentKeepsValuesANewerServerAdds(t *testing.T) {
 	}
 	body["visitor_kind"] = "kind_from_the_future"
 	body["ai"] = map[string]any{
-		"name": "Future-Agent", "provider": "Future", "declared": false,
-		"purpose": "purpose_from_the_future", "runtime": "runtime_from_the_future",
+		"id": "future-agent", "name": "Future-Agent", "provider": "future", "provider_name": "Future",
+		"declared": true, "purpose": "purpose_from_the_future", "runtime": "runtime_from_the_future",
 		"verification": map[string]any{"method": "method_from_the_future", "result": "result_from_the_future"},
 	}
 	raw, err := json.Marshal(body)
@@ -191,6 +244,7 @@ func TestAIAgentKeepsValuesANewerServerAdds(t *testing.T) {
 		t.Fatalf("Get: %v", err)
 	}
 	if event.VisitorKind != "kind_from_the_future" || event.AI == nil ||
+		event.AI.ID != "future-agent" || event.AI.Provider != "future" ||
 		event.AI.Purpose != "purpose_from_the_future" || event.AI.Runtime != "runtime_from_the_future" ||
 		event.AI.Verification.Method != "method_from_the_future" ||
 		event.AI.Verification.Result != "result_from_the_future" {

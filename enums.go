@@ -233,6 +233,78 @@ const (
 	AIPurposeAgent AIPurpose = "agent"
 )
 
+// AIAgentID is the fixed identifier of one AI agent, such as
+// AIAgentIDChatGPTAgent. Code compares AIAgent.ID against it, never
+// AIAgent.Name, which is display text. It names a claim, not a verified
+// identity: a decision to let an agent in also checks that
+// AIAgent.Verification.Result is AIVerificationPass.
+type AIAgentID string
+
+// AI agent identifiers, in catalogue order, grouped by provider.
+const (
+	AIAgentIDGPTBot               AIAgentID = "gptbot"
+	AIAgentIDOAISearchBot         AIAgentID = "oai-searchbot"
+	AIAgentIDChatGPTUser          AIAgentID = "chatgpt-user"
+	AIAgentIDChatGPTAgent         AIAgentID = "chatgpt-agent"
+	AIAgentIDClaudeAgent          AIAgentID = "claude-agent"
+	AIAgentIDClaudeUser           AIAgentID = "claude-user"
+	AIAgentIDClaudeSearchBot      AIAgentID = "claude-searchbot"
+	AIAgentIDClaudeBot            AIAgentID = "claudebot"
+	AIAgentIDClaudeWeb            AIAgentID = "claude-web"
+	AIAgentIDAnthropicAI          AIAgentID = "anthropic-ai"
+	AIAgentIDGoogleAgent          AIAgentID = "google-agent"
+	AIAgentIDGoogleNotebookLM     AIAgentID = "google-notebooklm"
+	AIAgentIDGeminiDeepResearch   AIAgentID = "gemini-deep-research"
+	AIAgentIDGoogleCloudVertexBot AIAgentID = "google-cloudvertexbot"
+	AIAgentIDPerplexityUser       AIAgentID = "perplexity-user"
+	AIAgentIDPerplexityBot        AIAgentID = "perplexitybot"
+	AIAgentIDMetaExternalFetcher  AIAgentID = "meta-externalfetcher"
+	AIAgentIDMetaExternalAgent    AIAgentID = "meta-externalagent"
+	AIAgentIDMetaWebIndexer       AIAgentID = "meta-webindexer"
+	AIAgentIDAmznUser             AIAgentID = "amzn-user"
+	AIAgentIDAmznSearchBot        AIAgentID = "amzn-searchbot"
+	AIAgentIDAmazonbot            AIAgentID = "amazonbot"
+	AIAgentIDMistralAIUser        AIAgentID = "mistralai-user"
+	AIAgentIDDuckAssistBot        AIAgentID = "duckassistbot"
+	AIAgentIDBytespider           AIAgentID = "bytespider"
+	AIAgentIDCCBot                AIAgentID = "ccbot"
+	AIAgentIDYouBot               AIAgentID = "youbot"
+	AIAgentIDDiffbot              AIAgentID = "diffbot"
+	AIAgentIDCohereAI             AIAgentID = "cohere-ai"
+	AIAgentIDTimpibot             AIAgentID = "timpibot"
+	AIAgentIDOmgili               AIAgentID = "omgili"
+	AIAgentIDImagesiftBot         AIAgentID = "imagesiftbot"
+	AIAgentIDAI2Bot               AIAgentID = "ai2bot"
+	AIAgentIDBrowserbase          AIAgentID = "browserbase"
+)
+
+// AIProvider is the fixed identifier of the company that operates an AI
+// agent, such as AIProviderOpenAI. Code compares AIAgent.Provider against it,
+// never AIAgent.ProviderName, which is display text.
+type AIProvider string
+
+// AI agent provider identifiers, in catalogue order.
+const (
+	AIProviderOpenAI              AIProvider = "openai"
+	AIProviderAnthropic           AIProvider = "anthropic"
+	AIProviderGoogle              AIProvider = "google"
+	AIProviderPerplexity          AIProvider = "perplexity"
+	AIProviderMeta                AIProvider = "meta"
+	AIProviderAmazon              AIProvider = "amazon"
+	AIProviderMistralAI           AIProvider = "mistral-ai"
+	AIProviderDuckDuckGo          AIProvider = "duckduckgo"
+	AIProviderByteDance           AIProvider = "bytedance"
+	AIProviderCommonCrawl         AIProvider = "common-crawl"
+	AIProviderYouCom              AIProvider = "you-com"
+	AIProviderDiffbot             AIProvider = "diffbot"
+	AIProviderCohere              AIProvider = "cohere"
+	AIProviderTimpi               AIProvider = "timpi"
+	AIProviderWebzIO              AIProvider = "webz-io"
+	AIProviderImageSift           AIProvider = "imagesift"
+	AIProviderAllenInstituteForAI AIProvider = "allen-institute-for-ai"
+	AIProviderBrowserbase         AIProvider = "browserbase"
+)
+
 // AIRuntime is where an AI agent runs.
 type AIRuntime string
 

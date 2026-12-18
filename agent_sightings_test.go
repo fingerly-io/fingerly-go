@@ -263,12 +263,14 @@ func TestLookupIsUnknownUntilTheAPIAnswers(t *testing.T) {
 	}
 	h.api.setRespond(respondRawFixture(http.StatusOK, json.RawMessage(
 		`{"rules_version":"r1","items":[{"ttl":900,"visitor_kind":"ai_bot","agent":"GPTBot",`+
-			`"ai":{"name":"GPTBot","provider":"OpenAI","purpose":"training","runtime":"provider_cloud",`+
+			`"ai":{"id":"gptbot","name":"GPTBot","provider":"openai","provider_name":"OpenAI",`+
+			`"purpose":"training","runtime":"provider_cloud",`+
 			`"declared":true,"verification":{"method":"ip_list","result":"pass"}}}]}`)).toRespond())
 	h.Flush(context.Background())
 	got := h.Lookup(r)
 	if !got.Known() || got.VisitorKind != VisitorKindAIBot || got.AI == nil ||
-		got.AI.Verification.Result != AIVerificationPass || got.AI.Purpose != AIPurposeTraining {
+		got.AI.Verification.Result != AIVerificationPass || got.AI.Purpose != AIPurposeTraining ||
+		got.AI.ID != AIAgentIDGPTBot || got.AI.Provider != AIProviderOpenAI || got.AI.ProviderName != "OpenAI" {
 		t.Fatalf("got %+v", got)
 	}
 	// A different address is a different request.

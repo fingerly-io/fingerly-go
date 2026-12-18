@@ -97,7 +97,10 @@ func (p *EventListParams) query() string {
 		values.Set("kind", string(p.Kind))
 	}
 	if p.AIProvider != "" {
-		values.Set("ai_provider", p.AIProvider)
+		values.Set("ai_provider", string(p.AIProvider))
+	}
+	if p.AIAgent != "" {
+		values.Set("ai_agent", string(p.AIAgent))
 	}
 	if p.AIPurpose != "" {
 		values.Set("ai_purpose", string(p.AIPurpose))

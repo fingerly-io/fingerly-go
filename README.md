@@ -173,6 +173,8 @@ Every closed set the API reports is a named string type with a constant per valu
 | `DeviceKind` | `Event.DeviceKind` | `DeviceKindDesktop`, `DeviceKindMobile`, `DeviceKindTablet`, `DeviceKindServer` |
 | `SDKPlatform` | `Event.SDKPlatform`, `EventDocumentSDK.Platform` | `SDKPlatformWeb`, `SDKPlatformIOS`, `SDKPlatformAndroid`, `SDKPlatformReactNativeIOS`, `SDKPlatformReactNativeAndroid`, `SDKPlatformFlutterIOS`, `SDKPlatformFlutterAndroid`, `SDKPlatformLynxIOS`, `SDKPlatformLynxAndroid` |
 | `VisitorKind` | `Event.VisitorKind`, `EventListParams.Kind` | `VisitorKindHuman`, `VisitorKindAIBot`, `VisitorKindAutomation`, `VisitorKindSearchCrawler` |
+| `AIAgentID` | `AIAgent.ID`, `EventListParams.AIAgent` | `AIAgentIDGPTBot`, `AIAgentIDOAISearchBot`, `AIAgentIDChatGPTUser`, `AIAgentIDChatGPTAgent`, `AIAgentIDClaudeAgent`, `AIAgentIDClaudeUser`, `AIAgentIDClaudeSearchBot`, `AIAgentIDClaudeBot`, `AIAgentIDClaudeWeb`, `AIAgentIDAnthropicAI`, `AIAgentIDGoogleAgent`, `AIAgentIDGoogleNotebookLM`, `AIAgentIDGeminiDeepResearch`, `AIAgentIDGoogleCloudVertexBot`, `AIAgentIDPerplexityUser`, `AIAgentIDPerplexityBot`, `AIAgentIDMetaExternalFetcher`, `AIAgentIDMetaExternalAgent`, `AIAgentIDMetaWebIndexer`, `AIAgentIDAmznUser`, `AIAgentIDAmznSearchBot`, `AIAgentIDAmazonbot`, `AIAgentIDMistralAIUser`, `AIAgentIDDuckAssistBot`, `AIAgentIDBytespider`, `AIAgentIDCCBot`, `AIAgentIDYouBot`, `AIAgentIDDiffbot`, `AIAgentIDCohereAI`, `AIAgentIDTimpibot`, `AIAgentIDOmgili`, `AIAgentIDImagesiftBot`, `AIAgentIDAI2Bot`, `AIAgentIDBrowserbase` |
+| `AIProvider` | `AIAgent.Provider`, `EventListParams.AIProvider` | `AIProviderOpenAI`, `AIProviderAnthropic`, `AIProviderGoogle`, `AIProviderPerplexity`, `AIProviderMeta`, `AIProviderAmazon`, `AIProviderMistralAI`, `AIProviderDuckDuckGo`, `AIProviderByteDance`, `AIProviderCommonCrawl`, `AIProviderYouCom`, `AIProviderDiffbot`, `AIProviderCohere`, `AIProviderTimpi`, `AIProviderWebzIO`, `AIProviderImageSift`, `AIProviderAllenInstituteForAI`, `AIProviderBrowserbase` |
 | `AIPurpose` | `AIAgent.Purpose`, `EventListParams.AIPurpose` | `AIPurposeTraining`, `AIPurposeSearch`, `AIPurposeUserFetch`, `AIPurposeAgent` |
 | `AIRuntime` | `AIAgent.Runtime` | `AIRuntimeProviderCloud`, `AIRuntimeHostedBrowser`, `AIRuntimeUserDevice` |
 | `AIVerificationMethod` | `AIVerification.Method` | `AIVerificationSignature`, `AIVerificationIPList`, `AIVerificationReverseDNS`, `AIVerificationNone` |
@@ -191,19 +193,21 @@ A value the server adds after this release still decodes, as a value no constant
 
 A native `Attestation` also carries `AttestSkipped` (the app's reason for sending no proof) and `Downgrade` (the report named an install an attested device owns).
 
-`Event.VisitorKind` says what sort of client made the request. When it is `VisitorKindAIBot`, `Event.AI` (`*AIAgent`) names the agent: `Name` and `Provider` (open strings, such as `ChatGPT-User` and `OpenAI`), `Purpose`, `Runtime`, `Declared`, and `Verification` with `Method` and `Result`. On every other event `AI` is nil. The agent is named by a Web Bot Auth signature when the request carried one, otherwise by its user agent. `Verification` says how far that was checked: `AIVerificationSignature` (the operator's published key signed the request) or `AIVerificationIPList` (the address is inside the operator's published ranges), with result `AIVerificationPass`, `AIVerificationFail` (the name was borrowed), or `AIVerificationNotAttempted` with method `AIVerificationNone` (the operator publishes nothing to check against, or it could not be checked; the name is then only the client's claim). Only clients that run the browser SDK produce events, so a crawler that does not run JavaScript never appears; [AI crawlers your server served](#ai-crawlers-your-server-served) covers those. `EventListParams` narrows a listing by `Kind`, `AIProvider` (exact and case sensitive, as events name it) and `AIPurpose`, next to `Visitor` and `Level`:
+`Event.VisitorKind` says what sort of client made the request. When it is `VisitorKindAIBot`, `Event.AI` (`*AIAgent`) names the agent: `ID` and `Provider` (fixed identifiers, such as `AIAgentIDChatGPTUser` and `AIProviderOpenAI`), `Name` and `ProviderName` (display text, such as `ChatGPT-User` and `OpenAI`), `Purpose`, `Runtime`, `Declared`, and `Verification` with `Method` and `Result`. On every other event `AI` is nil. Code compares `ID` and `Provider` against the constants, never `Name` or `ProviderName`, which can change. `ID` and `Provider` are set exactly when `Declared` is true, and empty otherwise. `ID` names a claim, not a verified identity, so a decision to let an agent in also checks that `Verification.Result` is `AIVerificationPass`. The agent is named by a Web Bot Auth signature when the request carried one, otherwise by its user agent. `Verification` says how far that was checked: `AIVerificationSignature` (the operator's published key signed the request) or `AIVerificationIPList` (the address is inside the operator's published ranges), with result `AIVerificationPass`, `AIVerificationFail` (the name was borrowed), or `AIVerificationNotAttempted` with method `AIVerificationNone` (the operator publishes nothing to check against, or it could not be checked; the name is then only the client's claim). Only clients that run the browser SDK produce events, so a crawler that does not run JavaScript never appears; [AI crawlers your server served](#ai-crawlers-your-server-served) covers those. `EventListParams` narrows a listing by `Kind`, `AIAgent` (an `AIAgentID`), `AIProvider` (an `AIProvider` identifier, not a name such as `OpenAI`) and `AIPurpose`, next to `Visitor` and `Level`; an identifier the server does not know is answered `422`:
 
 ```go
 page, err := client.Events.List(ctx, &fingerly.EventListParams{
-	Kind:      fingerly.VisitorKindAIBot,
-	AIPurpose: fingerly.AIPurposeUserFetch,
+	Kind:    fingerly.VisitorKindAIBot,
+	AIAgent: fingerly.AIAgentIDChatGPTAgent,
 })
 if err != nil {
 	return err
 }
 for _, event := range page.Rows {
-	if event.AI != nil {
-		log.Printf("%s %s", event.AI.Provider, event.AI.Name)
+	if ai := event.AI; ai != nil && ai.ID == fingerly.AIAgentIDChatGPTAgent &&
+		ai.Verification.Result == fingerly.AIVerificationPass {
+		// The agent, verified.
+		log.Printf("%s at %s", ai.Name, event.OccurredAt)
 	}
 }
 ```

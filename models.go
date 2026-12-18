@@ -202,12 +202,31 @@ type Event struct {
 // name was borrowed), or AIVerificationNotAttempted with method
 // AIVerificationNone (the operator publishes nothing to check against, or it
 // could not be checked; the name is then only the client's claim).
+//
+// ID and Provider are what code compares, against the AIAgentID and
+// AIProvider constants; Name and ProviderName are display text that can
+// change. ID names a claim, not a verified identity, so a decision to let an
+// agent in also checks that Verification.Result is AIVerificationPass:
+//
+//	if ai := event.AI; ai != nil && ai.ID == fingerly.AIAgentIDChatGPTAgent &&
+//		ai.Verification.Result == fingerly.AIVerificationPass {
+//		// The agent, verified.
+//	}
 type AIAgent struct {
+	// ID is the agent's fixed identifier, such as AIAgentIDChatGPTUser.
+	// Present exactly when Declared is true, empty otherwise. A value this
+	// build has no constant for is kept as it arrived.
+	ID AIAgentID `json:"id,omitempty"`
 	// Name is the agent as its operator names it, such as ChatGPT-User.
+	// Display text: compare ID instead.
 	Name string `json:"name"`
-	// Provider is the company that operates it, such as OpenAI. An open
-	// string, not a closed set.
-	Provider string `json:"provider"`
+	// Provider is the fixed identifier of the company that operates it, such
+	// as AIProviderOpenAI. Present exactly when Declared is true, empty
+	// otherwise.
+	Provider AIProvider `json:"provider,omitempty"`
+	// ProviderName is the company as it writes its name, such as OpenAI.
+	// Display text: compare Provider instead.
+	ProviderName string `json:"provider_name"`
 	// Purpose is AIPurposeTraining, AIPurposeSearch, AIPurposeUserFetch or
 	// AIPurposeAgent.
 	Purpose AIPurpose `json:"purpose"`
@@ -291,9 +310,13 @@ type EventListParams struct {
 	Level SuspectLevel
 	// Kind restricts it to one visitor kind, such as VisitorKindAIBot.
 	Kind VisitorKind
-	// AIProvider restricts it to one AI agent operator, exactly as events
-	// name it (case sensitive), such as OpenAI.
-	AIProvider string
+	// AIAgent restricts it to one AI agent, by its identifier, such as
+	// AIAgentIDChatGPTAgent.
+	AIAgent AIAgentID
+	// AIProvider restricts it to the agents of one company, by its provider
+	// identifier, such as AIProviderOpenAI (an identifier, not a name such as
+	// OpenAI). With AIAgent too, both must match.
+	AIProvider AIProvider
 	// AIPurpose restricts it to one AI agent purpose, such as
 	// AIPurposeUserFetch.
 	AIPurpose AIPurpose

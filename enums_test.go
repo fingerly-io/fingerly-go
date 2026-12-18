@@ -2,6 +2,9 @@ package fingerly
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -275,5 +278,137 @@ func TestEnumFieldsDecode(t *testing.T) {
 	if report.Platform != RiskPlatformWeb || report.Level != SuspectLevelLow || report.Source != RiskSourceOrganization ||
 		report.Triggers[0].Signal != SignalVPNPublic {
 		t.Errorf("report = %+v", report)
+	}
+}
+
+// The AI agent and provider identifiers, listed literally, are exactly the
+// closed sets the server's contract declares, in its order: a catalogue
+// addition fails here until the constant is added.
+func TestAIIdentifiersMatchTheContract(t *testing.T) {
+	agents := []struct {
+		got  AIAgentID
+		want string
+	}{
+		{AIAgentIDGPTBot, "gptbot"},
+		{AIAgentIDOAISearchBot, "oai-searchbot"},
+		{AIAgentIDChatGPTUser, "chatgpt-user"},
+		{AIAgentIDChatGPTAgent, "chatgpt-agent"},
+		{AIAgentIDClaudeAgent, "claude-agent"},
+		{AIAgentIDClaudeUser, "claude-user"},
+		{AIAgentIDClaudeSearchBot, "claude-searchbot"},
+		{AIAgentIDClaudeBot, "claudebot"},
+		{AIAgentIDClaudeWeb, "claude-web"},
+		{AIAgentIDAnthropicAI, "anthropic-ai"},
+		{AIAgentIDGoogleAgent, "google-agent"},
+		{AIAgentIDGoogleNotebookLM, "google-notebooklm"},
+		{AIAgentIDGeminiDeepResearch, "gemini-deep-research"},
+		{AIAgentIDGoogleCloudVertexBot, "google-cloudvertexbot"},
+		{AIAgentIDPerplexityUser, "perplexity-user"},
+		{AIAgentIDPerplexityBot, "perplexitybot"},
+		{AIAgentIDMetaExternalFetcher, "meta-externalfetcher"},
+		{AIAgentIDMetaExternalAgent, "meta-externalagent"},
+		{AIAgentIDMetaWebIndexer, "meta-webindexer"},
+		{AIAgentIDAmznUser, "amzn-user"},
+		{AIAgentIDAmznSearchBot, "amzn-searchbot"},
+		{AIAgentIDAmazonbot, "amazonbot"},
+		{AIAgentIDMistralAIUser, "mistralai-user"},
+		{AIAgentIDDuckAssistBot, "duckassistbot"},
+		{AIAgentIDBytespider, "bytespider"},
+		{AIAgentIDCCBot, "ccbot"},
+		{AIAgentIDYouBot, "youbot"},
+		{AIAgentIDDiffbot, "diffbot"},
+		{AIAgentIDCohereAI, "cohere-ai"},
+		{AIAgentIDTimpibot, "timpibot"},
+		{AIAgentIDOmgili, "omgili"},
+		{AIAgentIDImagesiftBot, "imagesiftbot"},
+		{AIAgentIDAI2Bot, "ai2bot"},
+		{AIAgentIDBrowserbase, "browserbase"},
+	}
+	providers := []struct {
+		got  AIProvider
+		want string
+	}{
+		{AIProviderOpenAI, "openai"},
+		{AIProviderAnthropic, "anthropic"},
+		{AIProviderGoogle, "google"},
+		{AIProviderPerplexity, "perplexity"},
+		{AIProviderMeta, "meta"},
+		{AIProviderAmazon, "amazon"},
+		{AIProviderMistralAI, "mistral-ai"},
+		{AIProviderDuckDuckGo, "duckduckgo"},
+		{AIProviderByteDance, "bytedance"},
+		{AIProviderCommonCrawl, "common-crawl"},
+		{AIProviderYouCom, "you-com"},
+		{AIProviderDiffbot, "diffbot"},
+		{AIProviderCohere, "cohere"},
+		{AIProviderTimpi, "timpi"},
+		{AIProviderWebzIO, "webz-io"},
+		{AIProviderImageSift, "imagesift"},
+		{AIProviderAllenInstituteForAI, "allen-institute-for-ai"},
+		{AIProviderBrowserbase, "browserbase"},
+	}
+
+	var agentValues, providerValues []string
+	for _, c := range agents {
+		if string(c.got) != c.want {
+			t.Errorf("agent constant %q, want %q", c.got, c.want)
+		}
+		agentValues = append(agentValues, string(c.got))
+	}
+	for _, c := range providers {
+		if string(c.got) != c.want {
+			t.Errorf("provider constant %q, want %q", c.got, c.want)
+		}
+		providerValues = append(providerValues, string(c.got))
+	}
+
+	raw, err := os.ReadFile(filepath.Join(contractDir, "openapi.json"))
+	if err != nil {
+		t.Fatalf("read openapi: %v", err)
+	}
+	type enumSchema struct {
+		Enum []string `json:"enum"`
+	}
+	var spec struct {
+		Paths map[string]map[string]struct {
+			Parameters []struct {
+				Name   string     `json:"name"`
+				Schema enumSchema `json:"schema"`
+			} `json:"parameters"`
+		} `json:"paths"`
+		Components struct {
+			Schemas struct {
+				AIAgentOut struct {
+					Properties struct {
+						ID       enumSchema `json:"id"`
+						Provider enumSchema `json:"provider"`
+					} `json:"properties"`
+				} `json:"AIAgentOut"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		t.Fatalf("decode openapi: %v", err)
+	}
+	properties := spec.Components.Schemas.AIAgentOut.Properties
+	sameSet(t, "AIAgentOut.id", agentValues, properties.ID.Enum)
+	sameSet(t, "AIAgentOut.provider", providerValues, properties.Provider.Enum)
+
+	params := map[string][]string{}
+	for _, p := range spec.Paths["/api/v1/events"]["get"].Parameters {
+		params[p.Name] = p.Schema.Enum
+	}
+	sameSet(t, "ai_agent", agentValues, params["ai_agent"])
+	sameSet(t, "ai_provider", providerValues, params["ai_provider"])
+}
+
+func sameSet(t *testing.T, name string, got, want []string) {
+	t.Helper()
+	if len(want) == 0 {
+		t.Errorf("%s: the contract declares no values", name)
+		return
+	}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("%s:\n constants %v\n contract  %v", name, got, want)
 	}
 }
