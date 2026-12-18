@@ -276,6 +276,7 @@ const (
 	AIAgentIDImagesiftBot         AIAgentID = "imagesiftbot"
 	AIAgentIDAI2Bot               AIAgentID = "ai2bot"
 	AIAgentIDBrowserbase          AIAgentID = "browserbase"
+	AIAgentIDAnchorBrowser        AIAgentID = "anchor-browser"
 )
 
 // AIProvider is the fixed identifier of the company that operates an AI
@@ -303,6 +304,7 @@ const (
 	AIProviderImageSift           AIProvider = "imagesift"
 	AIProviderAllenInstituteForAI AIProvider = "allen-institute-for-ai"
 	AIProviderBrowserbase         AIProvider = "browserbase"
+	AIProviderAnchorBrowser       AIProvider = "anchor-browser"
 )
 
 // AIRuntime is where an AI agent runs.

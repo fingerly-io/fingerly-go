@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- `AIAgentIDAnchorBrowser` and `AIProviderAnchorBrowser` (`anchor-browser`)
+  name Anchor Browser, a cloud browser that signs the requests of its sessions
+  that turn Web Bot Auth on. Like `AIAgentIDBrowserbase`, the identifier names
+  the platform, not the agent driving it.
+
 ## 0.7.0
 
 - Names AI agents and their operators by fixed identifiers: `AIAgent.ID` is an
