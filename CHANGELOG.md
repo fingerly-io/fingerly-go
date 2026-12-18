@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.0
+
+- Names AI agents and their operators by fixed identifiers: `AIAgent.ID` is an
+  `AIAgentID`, such as `AIAgentIDChatGPTAgent`, and `AIAgent.Provider` is an
+  `AIProvider`, such as `AIProviderOpenAI`, each with a constant for every
+  value the server knows. Compare these, and check that
+  `Verification.Result` is `AIVerificationPass` before letting an agent in.
+- `AIAgent.Name` and the new `AIAgent.ProviderName` are display text. `ID` and
+  `Provider` are empty for an agent that did not name itself.
+- `EventListParams.AIAgent` narrows a listing to one agent, and
+  `EventListParams.AIProvider` takes a provider identifier.
+- Breaking: `AIAgent.Provider` and `EventListParams.AIProvider` are
+  `AIProvider` values, the identifier (`openai`) and no longer the name
+  (`OpenAI`), which is now `AIAgent.ProviderName`.
+
 ## 0.6.0
 
 - Names every fixed value that had no constant yet: `OperatingSystem`,
