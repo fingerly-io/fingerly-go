@@ -164,7 +164,7 @@ if event.Checks != nil && event.Checks.ResidentialProxy.Result == fingerly.Check
 }
 ```
 
-`Event.Visitor` carries `FirstSeenAt` and `LastSeenAt` (the visit before this one; zero for a new visitor). `Event.Velocity` counts identifications over `Minutes5`, `Hours1` and `Hours24`, for this visitor (`Events`) and for this address (`IPEvents`). Each is nil when unknown. Each trigger names the raw signal that fired (`Signal`, such as `SignalVPNPublic`) and the group it was scored under (`Group`, such as `SignalVPN`), so compare `Group` to act on a group.
+`Event.Visitor` carries `FirstSeenAt` and `LastSeenAt` (the visit before this one; zero for a new visitor). `Event.Velocity` counts identifications over `Minutes5`, `Hours1` and `Hours24`, for this visitor (`Events`) and for this address (`IPEvents`). `DistinctNetworks` counts the distinct networks (an IPv4 /24 or an IPv6 /40) the visitor came from over the same windows, including this request's, and `DistinctCountries` the distinct countries. These two are exact to the minute, while `Hours1` and `Hours24` of `Events` and `IPEvents` are bucketed and can cover up to five minutes or an hour more. `DistinctNetworks` stops at 48, meaning 48 or more, and can rarely be one low; `DistinctCountries` stops at 16, meaning 16 or more. A dual-stack visitor that moves between IPv4 and IPv6, or one behind a relay that rotates exits, counts each network. Each is nil when unknown. Each trigger names the raw signal that fired (`Signal`, such as `SignalVPNPublic`) and the group it was scored under (`Group`, such as `SignalVPN`), so compare `Group` to act on a group.
 
 ## Read an event you just identified
 

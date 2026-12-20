@@ -165,18 +165,19 @@ type VisitorTimes struct {
 	LastSeenAt time.Time `json:"last_seen_at,omitempty"`
 }
 
-// VelocityWindow counts identifications over three windows that end with,
-// and include, the event.
+// VelocityWindow counts over three windows that end with, and include, the
+// event.
 type VelocityWindow struct {
 	Minutes5 int `json:"minutes_5"`
 	Hours1   int `json:"hours_1"`
 	Hours24  int `json:"hours_24"`
 }
 
-// Velocity is how often an event's visitor and address were identified in the
-// 5 minutes, hour and day up to and including the event. The counts are shown
-// as they are and computed apart from scoring, so a high_activity check can
-// be found next to small counts.
+// Velocity is how often an event's visitor and address were identified, and
+// from how many networks and countries the visitor came, in the 5 minutes,
+// hour and day up to and including the event. The counts are shown as they
+// are and computed apart from scoring, so a high_activity check can be found
+// next to small counts.
 type Velocity struct {
 	// Events counts this visitor's identifications (an install's, in an
 	// app) in this project, environment and platform. Minutes5 is exact;
@@ -185,6 +186,20 @@ type Velocity struct {
 	Events *VelocityWindow `json:"events,omitempty"`
 	// IPEvents counts the identifications from this event's address, by any
 	// visitor, in this project, environment and platform. Minutes5 covers
-	// the last five to ten minutes. Nil when the counts could not be read.
+	// the last five to ten minutes; Hours1 and Hours24 cover at least their
+	// window and at most five minutes or an hour more. Nil when the counts
+	// could not be read.
 	IPEvents *VelocityWindow `json:"ip_events,omitempty"`
+	// DistinctNetworks counts the distinct networks (an IPv4 /24 or an IPv6
+	// /40) this visitor (an install, in an app) came from in this project,
+	// environment and platform, including this event's. Each window is exact
+	// to the minute. At most 48, meaning 48 or more, and it can rarely be
+	// one low. A dual-stack visitor or one behind a relay that rotates exits
+	// counts each network. Nil when it could not be counted.
+	DistinctNetworks *VelocityWindow `json:"distinct_networks,omitempty"`
+	// DistinctCountries counts the distinct countries this visitor came from
+	// in this project, environment and platform, including this event's.
+	// Each window is exact to the minute. At most 16, meaning 16 or more.
+	// Nil when it could not be counted.
+	DistinctCountries *VelocityWindow `json:"distinct_countries,omitempty"`
 }

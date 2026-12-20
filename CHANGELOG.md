@@ -15,6 +15,12 @@
 - `Event.Visitor` says when the visitor was first and last seen, and
   `Event.Velocity` counts the identifications of the visitor and of the
   address over 5 minutes, an hour and a day.
+- `Velocity.DistinctNetworks` counts the distinct networks (an IPv4 /24 or
+  an IPv6 /40) the visitor came from over the same windows, up to 48 (48 or
+  more), and `Velocity.DistinctCountries` the distinct countries, up to 16
+  (16 or more). Both are exact to the minute and nil when not counted. A
+  dual-stack visitor or one behind a relay that rotates exits counts each
+  network.
 - Each trigger is now one raw signal, such as `SignalVPNPublic`, and the new
   `EventTrigger.Group` names the group it was scored under, such as
   `SignalVPN`. Compare `Group`, not `Signal`, to act on a group.

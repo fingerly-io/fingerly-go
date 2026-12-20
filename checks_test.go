@@ -76,6 +76,38 @@ func TestReadsTheEventChecksFixture(t *testing.T) {
 	if got, want := *event.Velocity.IPEvents, (VelocityWindow{Minutes5: 2, Hours1: 7, Hours24: 40}); got != want {
 		t.Errorf("velocity.ip_events = %+v, want %+v", got, want)
 	}
+	if event.Velocity.DistinctNetworks == nil || event.Velocity.DistinctCountries == nil {
+		t.Fatalf("velocity = %+v", event.Velocity)
+	}
+	if got, want := *event.Velocity.DistinctNetworks, (VelocityWindow{Minutes5: 1, Hours1: 2, Hours24: 3}); got != want {
+		t.Errorf("velocity.distinct_networks = %+v, want %+v", got, want)
+	}
+	if got, want := *event.Velocity.DistinctCountries, (VelocityWindow{Minutes5: 1, Hours1: 1, Hours24: 2}); got != want {
+		t.Errorf("velocity.distinct_countries = %+v, want %+v", got, want)
+	}
+}
+
+// Velocity from a server that sends only the identification counts decodes
+// with both distinct windows nil, and encodes without them.
+func TestVelocityWithoutDistinctWindows(t *testing.T) {
+	window := map[string]any{"minutes_5": 1, "hours_1": 2, "hours_24": 3}
+	event := decodeEvent(t, eventBody(map[string]any{
+		"velocity": map[string]any{"events": window, "ip_events": window},
+	}))
+	if event.Velocity == nil || event.Velocity.Events == nil || event.Velocity.IPEvents == nil {
+		t.Fatalf("velocity = %+v", event.Velocity)
+	}
+	if event.Velocity.DistinctNetworks != nil || event.Velocity.DistinctCountries != nil {
+		t.Errorf("distinct_networks=%+v distinct_countries=%+v, want both nil",
+			event.Velocity.DistinctNetworks, event.Velocity.DistinctCountries)
+	}
+	encoded, err := json.Marshal(event.Velocity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "distinct_") {
+		t.Errorf("velocity encode = %s, want no distinct windows", encoded)
+	}
 }
 
 // Every Checks field is one group of the server's catalogue, and every group
