@@ -32,7 +32,7 @@ Go 1.22 or newer. No dependencies outside the standard library.
 **2. Install.**
 
 ```sh
-go get github.com/fingerly-io/fingerly-go@v0.7.0
+go get github.com/fingerly-io/fingerly-go@v0.9.0
 ```
 
 **3. Read an event.**
@@ -77,6 +77,7 @@ Full documentation: [docs.fingerly.io/docs/sdks/go](https://docs.fingerly.io/doc
 - [Deadlines and cancellation](#deadlines-and-cancellation)
 - [Errors](#errors)
 - [Unscored events](#unscored-events)
+- [Checks, visitor times and velocity](#checks-visitor-times-and-velocity)
 - [Read an event you just identified](#read-an-event-you-just-identified)
 - [Verify a backend action](#verify-a-backend-action)
 - [DeviceCheck bits on iOS](#devicecheck-bits-on-ios)
@@ -146,6 +147,25 @@ if !ok {
 
 `Event.Raw` and `EventPage.Raw` keep the response body exactly as it arrived, so a field the API adds later is reachable without an SDK upgrade.
 
+## Checks, visitor times and velocity
+
+`Event.Checks` answers every group that applies on the event's platform: `CheckResultFound` (with `Confidence`), `CheckResultNotFound` (checked and not found, which does not prove it absent; `Partial` marks an answer some of whose checks could not run) or `CheckResultNotChecked` (with a `Reason`, such as `CheckReasonNoHistory` or `CheckReasonNotSupported`). Each group has a field, such as `Checks.VPN`, and `Checks.Get(group)` reads one by its `Signal` constant. A group with no entry has an empty `Result`. A group this release has no field for lands in `Checks.Other`, and a reason it has no constant for is kept as it arrived. `Checks` is nil on an unscored event, and `Get` is safe on nil.
+
+```go
+switch event.Checks.Get(fingerly.SignalVPN).Result {
+case fingerly.CheckResultFound:
+	// A VPN was found.
+case fingerly.CheckResultNotChecked:
+	// Not checked on this event: decide on something else.
+}
+if event.Checks != nil && event.Checks.ResidentialProxy.Result == fingerly.CheckResultNotFound &&
+	!event.Checks.ResidentialProxy.Partial {
+	// Checked in full, and nothing was found.
+}
+```
+
+`Event.Visitor` carries `FirstSeenAt` and `LastSeenAt` (the visit before this one; zero for a new visitor). `Event.Velocity` counts identifications over `Minutes5`, `Hours1` and `Hours24`, for this visitor (`Events`) and for this address (`IPEvents`). `DistinctNetworks` counts the distinct networks (an IPv4 /24 or an IPv6 /40) the visitor came from over the same windows, including this request's, and `DistinctCountries` the distinct countries. These two are exact to the minute, while `Hours1` and `Hours24` of `Events` and `IPEvents` are bucketed and can cover up to five minutes or an hour more. `DistinctNetworks` stops at 48, meaning 48 or more, and can rarely be one low; `DistinctCountries` stops at 16, meaning 16 or more. A dual-stack visitor that moves between IPv4 and IPv6, or one behind a relay that rotates exits, counts each network. Each is nil when unknown. Each trigger names the raw signal that fired (`Signal`, such as `SignalVPNPublic`) and the group it was scored under (`Group`, such as `SignalVPN`), so compare `Group` to act on a group.
+
 ## Read an event you just identified
 
 ```go
@@ -160,9 +180,11 @@ Every closed set the API reports is a named string type with a constant per valu
 
 | Type | Fields | Constants |
 | --- | --- | --- |
-| `Signal` | `EventTrigger.Signal` (groups), `EventRiskTrigger.Signal` (raw detectors) | `SignalVPN`, `SignalBot`, `SignalFingerprintSuppressed`, `SignalAttestationFailed`, `SignalVPNPublic`, ... (every group and detector) |
+| `Signal` | `EventTrigger.Group` and `Checks.Get` (groups), `EventTrigger.Signal` and `EventRiskTrigger.Signal` (raw signals) | `SignalVPN`, `SignalBot`, `SignalFingerprintSuppressed`, `SignalAttestationFailed`, `SignalVPNPublic`, ... (every group and raw signal) |
 | `SuspectLevel` | `Event.SuspectLevel`, `EventRiskReport.Level`, `EventListParams.Level` | `SuspectLevelLow`, `SuspectLevelMedium`, `SuspectLevelHigh` |
-| `Confidence` | `EventTrigger.Confidence`, `EventRiskTrigger.Confidence` | `ConfidenceLow`, `ConfidenceMedium`, `ConfidenceHigh` |
+| `Confidence` | `EventTrigger.Confidence`, `EventRiskTrigger.Confidence`, `Check.Confidence` | `ConfidenceLow`, `ConfidenceMedium`, `ConfidenceHigh` |
+| `CheckResult` | `Check.Result` | `CheckResultFound`, `CheckResultNotFound`, `CheckResultNotChecked` |
+| `CheckReason` | `Check.Reason`, which the server may add to, so keep a default branch | `CheckReasonNoHistory`, `CheckReasonLearning`, `CheckReasonNotInReport`, `CheckReasonNotSupported` |
 | `AttestationState` | `Attestation.State` | `AttestationStateAttested`, `AttestationStateNotAttested`, `AttestationStateFailed` |
 | `AttestationStatus` | `Attestation.Status` | `AttestationStatusVerified`, `AttestationStatusIndeterminate`, `AttestationStatusInvalid`, `AttestationStatusAbsent`, `AttestationStatusUnconfigured` |
 | `AttestSkippedReason` | `Attestation.AttestSkipped` | `AttestSkippedNotOffered`, `AttestSkippedUnsupported`, `AttestSkippedChallengeUnavailable`, `AttestSkippedKeyError`, `AttestSkippedTimeout`, `AttestSkippedBackoff`, `AttestSkippedInstallUnavailable` |
@@ -173,8 +195,8 @@ Every closed set the API reports is a named string type with a constant per valu
 | `DeviceKind` | `Event.DeviceKind` | `DeviceKindDesktop`, `DeviceKindMobile`, `DeviceKindTablet`, `DeviceKindServer` |
 | `SDKPlatform` | `Event.SDKPlatform`, `EventDocumentSDK.Platform` | `SDKPlatformWeb`, `SDKPlatformIOS`, `SDKPlatformAndroid`, `SDKPlatformReactNativeIOS`, `SDKPlatformReactNativeAndroid`, `SDKPlatformFlutterIOS`, `SDKPlatformFlutterAndroid`, `SDKPlatformLynxIOS`, `SDKPlatformLynxAndroid` |
 | `VisitorKind` | `Event.VisitorKind`, `EventListParams.Kind` | `VisitorKindHuman`, `VisitorKindAIBot`, `VisitorKindAutomation`, `VisitorKindSearchCrawler` |
-| `AIAgentID` | `AIAgent.ID`, `EventListParams.AIAgent` | `AIAgentIDGPTBot`, `AIAgentIDOAISearchBot`, `AIAgentIDChatGPTUser`, `AIAgentIDChatGPTAgent`, `AIAgentIDClaudeAgent`, `AIAgentIDClaudeUser`, `AIAgentIDClaudeSearchBot`, `AIAgentIDClaudeBot`, `AIAgentIDClaudeWeb`, `AIAgentIDAnthropicAI`, `AIAgentIDGoogleAgent`, `AIAgentIDGoogleNotebookLM`, `AIAgentIDGeminiDeepResearch`, `AIAgentIDGoogleCloudVertexBot`, `AIAgentIDPerplexityUser`, `AIAgentIDPerplexityBot`, `AIAgentIDMetaExternalFetcher`, `AIAgentIDMetaExternalAgent`, `AIAgentIDMetaWebIndexer`, `AIAgentIDAmznUser`, `AIAgentIDAmznSearchBot`, `AIAgentIDAmazonbot`, `AIAgentIDMistralAIUser`, `AIAgentIDDuckAssistBot`, `AIAgentIDBytespider`, `AIAgentIDCCBot`, `AIAgentIDYouBot`, `AIAgentIDDiffbot`, `AIAgentIDCohereAI`, `AIAgentIDTimpibot`, `AIAgentIDOmgili`, `AIAgentIDImagesiftBot`, `AIAgentIDAI2Bot`, `AIAgentIDBrowserbase` |
-| `AIProvider` | `AIAgent.Provider`, `EventListParams.AIProvider` | `AIProviderOpenAI`, `AIProviderAnthropic`, `AIProviderGoogle`, `AIProviderPerplexity`, `AIProviderMeta`, `AIProviderAmazon`, `AIProviderMistralAI`, `AIProviderDuckDuckGo`, `AIProviderByteDance`, `AIProviderCommonCrawl`, `AIProviderYouCom`, `AIProviderDiffbot`, `AIProviderCohere`, `AIProviderTimpi`, `AIProviderWebzIO`, `AIProviderImageSift`, `AIProviderAllenInstituteForAI`, `AIProviderBrowserbase` |
+| `AIAgentID` | `AIAgent.ID`, `EventListParams.AIAgent` | `AIAgentIDGPTBot`, `AIAgentIDOAISearchBot`, `AIAgentIDChatGPTUser`, `AIAgentIDChatGPTAgent`, `AIAgentIDClaudeAgent`, `AIAgentIDClaudeUser`, `AIAgentIDClaudeSearchBot`, `AIAgentIDClaudeBot`, `AIAgentIDClaudeWeb`, `AIAgentIDAnthropicAI`, `AIAgentIDGoogleAgent`, `AIAgentIDGoogleNotebookLM`, `AIAgentIDGeminiDeepResearch`, `AIAgentIDGoogleCloudVertexBot`, `AIAgentIDPerplexityUser`, `AIAgentIDPerplexityBot`, `AIAgentIDMetaExternalFetcher`, `AIAgentIDMetaExternalAgent`, `AIAgentIDMetaWebIndexer`, `AIAgentIDAmznUser`, `AIAgentIDAmznSearchBot`, `AIAgentIDAmazonbot`, `AIAgentIDMistralAIUser`, `AIAgentIDDuckAssistBot`, `AIAgentIDBytespider`, `AIAgentIDCCBot`, `AIAgentIDYouBot`, `AIAgentIDDiffbot`, `AIAgentIDCohereAI`, `AIAgentIDTimpibot`, `AIAgentIDOmgili`, `AIAgentIDImagesiftBot`, `AIAgentIDAI2Bot`, `AIAgentIDBrowserbase`, `AIAgentIDAnchorBrowser` |
+| `AIProvider` | `AIAgent.Provider`, `EventListParams.AIProvider` | `AIProviderOpenAI`, `AIProviderAnthropic`, `AIProviderGoogle`, `AIProviderPerplexity`, `AIProviderMeta`, `AIProviderAmazon`, `AIProviderMistralAI`, `AIProviderDuckDuckGo`, `AIProviderByteDance`, `AIProviderCommonCrawl`, `AIProviderYouCom`, `AIProviderDiffbot`, `AIProviderCohere`, `AIProviderTimpi`, `AIProviderWebzIO`, `AIProviderImageSift`, `AIProviderAllenInstituteForAI`, `AIProviderBrowserbase`, `AIProviderAnchorBrowser` |
 | `AIPurpose` | `AIAgent.Purpose`, `EventListParams.AIPurpose` | `AIPurposeTraining`, `AIPurposeSearch`, `AIPurposeUserFetch`, `AIPurposeAgent` |
 | `AIRuntime` | `AIAgent.Runtime` | `AIRuntimeProviderCloud`, `AIRuntimeHostedBrowser`, `AIRuntimeUserDevice` |
 | `AIVerificationMethod` | `AIVerification.Method` | `AIVerificationSignature`, `AIVerificationIPList`, `AIVerificationReverseDNS`, `AIVerificationNone` |
@@ -283,7 +305,7 @@ func checkout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, trigger := range event.Triggers {
-		if trigger.Signal == fingerly.SignalAttestationFailed {
+		if trigger.Group == fingerly.SignalAttestationFailed {
 			http.Error(w, "attestation failed", http.StatusForbidden)
 			return
 		}
@@ -433,7 +455,7 @@ Every forwarded request goes with its raw body bytes untouched (never JSON re-en
 | Any other upstream failure: refused, reset, DNS, a truncated or malformed answer, an answer over 4 MiB | `502` |
 | `ClientIP` returns no valid address | `500` with "The client IP callback returned no valid address" |
 
-The caller must present a public key from the same environment as the proxy key, or the request gets `401`. Incoming headers follow the sanitize-and-restore sequence: all incoming `X-Fingerly-*`, `Cookie` and `Authorization` headers are stripped, restoring `X-Fingerly-SDK-Platform` only if it matched an exact lowercase native or bridge platform (`ios`, `android`, `react-native`, `react-native-ios`, `react-native-android`, `flutter`, `flutter-ios`, `flutter-android`, `lynx-ios`, `lynx-android`, `capacitor`, `kotlin-multiplatform`). A request carries one channel upstream: with an `Origin` it goes as a browser request (`X-Fingerly-Origin`) and the platform header is not forwarded; without one, the validated platform is. When both `Origin` and a validated `X-Fingerly-SDK-Platform` are absent, the proxy rejects locally with `400` (`missing_origin`), and it never synthesizes `X-Fingerly-Origin` from `Host`, `Referer` or the request URL. Bodies over 1 MiB get `413`. Alongside verified proxy metadata (`X-Fingerly-Host` included), only `Content-Type`, `X-Api-Key`, `User-Agent`, `Idempotency-Key`, `Sec-Fetch-*`, `Sec-CH-UA-*`, `Signature`, `Signature-Input` and `Signature-Agent` (each dropped when over 4096 bytes) are forwarded. The proxy reports itself upstream as `go/0.7.0`, which the dashboard shows per proxy.
+The caller must present a public key from the same environment as the proxy key, or the request gets `401`. Incoming headers follow the sanitize-and-restore sequence: all incoming `X-Fingerly-*`, `Cookie` and `Authorization` headers are stripped, restoring `X-Fingerly-SDK-Platform` only if it matched an exact lowercase native or bridge platform (`ios`, `android`, `react-native`, `react-native-ios`, `react-native-android`, `flutter`, `flutter-ios`, `flutter-android`, `lynx-ios`, `lynx-android`, `capacitor`, `kotlin-multiplatform`). A request carries one channel upstream: with an `Origin` it goes as a browser request (`X-Fingerly-Origin`) and the platform header is not forwarded; without one, the validated platform is. When both `Origin` and a validated `X-Fingerly-SDK-Platform` are absent, the proxy rejects locally with `400` (`missing_origin`), and it never synthesizes `X-Fingerly-Origin` from `Host`, `Referer` or the request URL. Bodies over 1 MiB get `413`. Alongside verified proxy metadata (`X-Fingerly-Host` included), only `Content-Type`, `X-Api-Key`, `User-Agent`, `Idempotency-Key`, `Sec-Fetch-*`, `Sec-CH-UA-*`, `Signature`, `Signature-Input` and `Signature-Agent` (each dropped when over 4096 bytes) are forwarded. The proxy reports itself upstream as `go/0.9.0`, which the dashboard shows per proxy.
 
 One deadline, `Timeout` (5 seconds by default), covers the whole upstream exchange, body included, so a trickling answer cannot stretch it. When it passes the browser gets `504`; any other upstream failure (refused, reset, DNS, a truncated or malformed answer, an answer over 4 MiB) gets `502`. Both carry a short `text/plain` body and `Cache-Control: no-store`. The answer is read in full before anything is written, so a broken upstream never reaches the browser as a `200`. A visitor who disconnects cancels the upstream call, except under fiber, whose adaptor has no disconnect signal, so the call runs to `Timeout`.
 

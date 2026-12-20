@@ -12,13 +12,14 @@ package fingerly
 // An untyped literal still compiles against these types; a variable of type
 // string needs a conversion, such as fingerly.Signal(name).
 
-// Signal is a signal group or raw detector identifier. An event's Triggers
-// carry signal groups, the names a console shows, such as SignalVPN; an
-// archived risk report's Triggers carry the raw detectors behind them, such as
-// SignalVPNPublic. Some names, such as SignalDeviceFarm, are both.
+// Signal is a signal group or raw signal identifier. A trigger's Signal is the
+// raw signal that fired, such as SignalVPNPublic, and its Group is the group
+// it was scored under, the name a console shows, such as SignalVPN. Checks
+// are keyed by group. Some names, such as SignalDeviceFarm, are both a group
+// and a raw signal, so one type serves both.
 type Signal string
 
-// Signal groups, reported on Event.Triggers.
+// Signal groups, reported on EventTrigger.Group and as the keys of Checks.
 const (
 	SignalTor                   Signal = "tor"
 	SignalDatacenterProxy       Signal = "datacenter_proxy"
@@ -58,9 +59,9 @@ const (
 	SignalPrivateProfile        Signal = "private_profile"
 )
 
-// Raw detectors, reported on an archived EventRiskReport. A group above whose
-// name is also a detector, such as SignalTor or SignalDeviceFarm, is not
-// repeated here.
+// Raw signals, reported on EventTrigger.Signal and an archived
+// EventRiskReport. A group above whose name is also a raw signal, such as
+// SignalTor or SignalDeviceFarm, is not repeated here.
 const (
 	SignalProxy                            Signal = "proxy"
 	SignalDatacenterIP                     Signal = "datacenter_ip"
@@ -121,6 +122,41 @@ const (
 	ConfidenceLow    Confidence = "low"
 	ConfidenceMedium Confidence = "medium"
 	ConfidenceHigh   Confidence = "high"
+)
+
+// CheckResult is the answer one group's check gives on an event.
+type CheckResult string
+
+const (
+	// CheckResultFound means the group fired on this event; Check.Confidence
+	// says how sure it is.
+	CheckResultFound CheckResult = "found"
+	// CheckResultNotFound means the group was checked and nothing fired. It
+	// does not prove the group absent, and Check.Partial marks an answer some
+	// of whose checks could not run.
+	CheckResultNotFound CheckResult = "not_found"
+	// CheckResultNotChecked means the group could not be checked on this
+	// event; Check.Reason says why.
+	CheckResultNotChecked CheckResult = "not_checked"
+)
+
+// CheckReason says why a group was not checked. The server may add reasons,
+// so a value with no constant here decodes and is kept as it arrived.
+type CheckReason string
+
+const (
+	// CheckReasonNoHistory means the check needs the visitor's or address's
+	// request history, and none could be read for this event.
+	CheckReasonNoHistory CheckReason = "no_history"
+	// CheckReasonLearning means the check needs a learned baseline, and the
+	// project's baseline is not active yet.
+	CheckReasonLearning CheckReason = "learning"
+	// CheckReasonNotInReport means the evidence the check needs is not in
+	// this event, such as an embedded or missing report.
+	CheckReasonNotInReport CheckReason = "not_in_report"
+	// CheckReasonNotSupported means Fingerly does not run the check on this
+	// platform yet.
+	CheckReasonNotSupported CheckReason = "not_supported"
 )
 
 // AttestationState is the server's single verdict on a native event's
@@ -276,6 +312,7 @@ const (
 	AIAgentIDImagesiftBot         AIAgentID = "imagesiftbot"
 	AIAgentIDAI2Bot               AIAgentID = "ai2bot"
 	AIAgentIDBrowserbase          AIAgentID = "browserbase"
+	AIAgentIDAnchorBrowser        AIAgentID = "anchor-browser"
 )
 
 // AIProvider is the fixed identifier of the company that operates an AI
@@ -303,6 +340,7 @@ const (
 	AIProviderImageSift           AIProvider = "imagesift"
 	AIProviderAllenInstituteForAI AIProvider = "allen-institute-for-ai"
 	AIProviderBrowserbase         AIProvider = "browserbase"
+	AIProviderAnchorBrowser       AIProvider = "anchor-browser"
 )
 
 // AIRuntime is where an AI agent runs.

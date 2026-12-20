@@ -323,6 +323,7 @@ func TestAIIdentifiersMatchTheContract(t *testing.T) {
 		{AIAgentIDImagesiftBot, "imagesiftbot"},
 		{AIAgentIDAI2Bot, "ai2bot"},
 		{AIAgentIDBrowserbase, "browserbase"},
+		{AIAgentIDAnchorBrowser, "anchor-browser"},
 	}
 	providers := []struct {
 		got  AIProvider
@@ -346,6 +347,7 @@ func TestAIIdentifiersMatchTheContract(t *testing.T) {
 		{AIProviderImageSift, "imagesift"},
 		{AIProviderAllenInstituteForAI, "allen-institute-for-ai"},
 		{AIProviderBrowserbase, "browserbase"},
+		{AIProviderAnchorBrowser, "anchor-browser"},
 	}
 
 	var agentValues, providerValues []string

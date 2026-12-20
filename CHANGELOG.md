@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.9.0
+
+- `Event.Checks` answers every group that applies on the event's platform:
+  found, not found or not checked. `Checks` has a field per group, such as
+  `Checks.VPN`, `Checks.Get` reads one by its `Signal` constant and is safe on
+  an unscored event, and `Checks.Other` keeps a group this release does not
+  know yet.
+- Each `Check` carries a `Result` (`CheckResultFound`, `CheckResultNotFound`
+  or `CheckResultNotChecked`), a `Reason` when not checked (`CheckReasonNoHistory`,
+  `CheckReasonLearning`, `CheckReasonNotInReport`, `CheckReasonNotSupported`,
+  and any reason the server adds later), a `Confidence` when found, and
+  `Partial` when some of a not found group's checks could not run.
+- `Event.Visitor` says when the visitor was first and last seen, and
+  `Event.Velocity` counts the identifications of the visitor and of the
+  address over 5 minutes, an hour and a day.
+- `Velocity.DistinctNetworks` counts the distinct networks (an IPv4 /24 or
+  an IPv6 /40) the visitor came from over the same windows, up to 48 (48 or
+  more), and `Velocity.DistinctCountries` the distinct countries, up to 16
+  (16 or more). Both are exact to the minute and nil when not counted. A
+  dual-stack visitor or one behind a relay that rotates exits counts each
+  network.
+- Each trigger is now one raw signal, such as `SignalVPNPublic`, and the new
+  `EventTrigger.Group` names the group it was scored under, such as
+  `SignalVPN`. Compare `Group`, not `Signal`, to act on a group.
+
+## 0.8.0
+
+- `AIAgentIDAnchorBrowser` and `AIProviderAnchorBrowser` (`anchor-browser`)
+  name Anchor Browser, a cloud browser that signs the requests of its sessions
+  that turn Web Bot Auth on. Like `AIAgentIDBrowserbase`, the identifier names
+  the platform, not the agent driving it.
+
 ## 0.7.0
 
 - Names AI agents and their operators by fixed identifiers: `AIAgent.ID` is an

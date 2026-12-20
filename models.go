@@ -5,12 +5,16 @@ import (
 	"time"
 )
 
-// EventTrigger is one signal group that contributed to an event's score.
+// EventTrigger is one raw signal that contributed to an event's score.
 type EventTrigger struct {
-	// Signal is the signal group, such as SignalVPN, SignalBot or
-	// SignalAttestationFailed.
+	// Signal is the raw signal that fired, such as SignalVPNPublic. Compare
+	// Group to act on a group.
 	Signal Signal `json:"signal"`
-	// Weight is the group's combined weight in this score.
+	// Group is the group the signal was scored under, such as SignalVPN,
+	// SignalBot or SignalAttestationFailed. Empty from a server that predates
+	// it.
+	Group Signal `json:"group,omitempty"`
+	// Weight is the signal's weight in this score.
 	Weight int `json:"weight"`
 	// Confidence is ConfidenceLow, ConfidenceMedium or ConfidenceHigh.
 	Confidence Confidence `json:"confidence,omitempty"`
@@ -173,6 +177,17 @@ type Event struct {
 	// Triggers is never nil from the API: an event about which nothing fired
 	// carries an empty list.
 	Triggers []EventTrigger `json:"triggers"`
+
+	// Checks has one entry per group that applies on the event's platform:
+	// found, not found or not checked. Nil on an event that was not scored or
+	// was stored before checks existed. Checks.Get is safe on nil.
+	Checks *Checks `json:"checks,omitempty"`
+	// Visitor is when this visitor was first and last seen, as of this event.
+	// Nil when unknown.
+	Visitor *VisitorTimes `json:"visitor,omitempty"`
+	// Velocity is how often this visitor and this address were identified up
+	// to and including this event. Nil when unknown.
+	Velocity *Velocity `json:"velocity,omitempty"`
 
 	// HasDocument says whether the full submission was archived.
 	HasDocument bool `json:"has_document"`
