@@ -207,3 +207,54 @@ func decodeEvent(t *testing.T, body any) Event {
 	}
 	return event
 }
+
+// The API document's closed sets for checks and trigger groups are the ones
+// this release names: CheckOut.result is the CheckResult constants, and
+// EventTriggerOut.group is the Checks fields.
+func TestCheckEnumsMatchTheAPIDocument(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(contractDir, "openapi.json"))
+	if err != nil {
+		t.Fatalf("read openapi: %v", err)
+	}
+	type enum struct {
+		Enum []string `json:"enum"`
+	}
+	var spec struct {
+		Components struct {
+			Schemas struct {
+				CheckOut struct {
+					Properties struct {
+						Result enum `json:"result"`
+					} `json:"properties"`
+				} `json:"CheckOut"`
+				EventTriggerOut struct {
+					Properties struct {
+						Group enum `json:"group"`
+					} `json:"properties"`
+				} `json:"EventTriggerOut"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		t.Fatalf("decode openapi: %v", err)
+	}
+	schemas := spec.Components.Schemas
+
+	results := append([]string(nil), schemas.CheckOut.Properties.Result.Enum...)
+	wantResults := []string{string(CheckResultFound), string(CheckResultNotChecked), string(CheckResultNotFound)}
+	sort.Strings(results)
+	if !reflect.DeepEqual(results, wantResults) {
+		t.Errorf("CheckOut.result enum %v, want %v", results, wantResults)
+	}
+
+	groups := append([]string(nil), schemas.EventTriggerOut.Properties.Group.Enum...)
+	var fields []string
+	for key := range checkFields() {
+		fields = append(fields, key)
+	}
+	sort.Strings(groups)
+	sort.Strings(fields)
+	if !reflect.DeepEqual(groups, fields) {
+		t.Errorf("EventTriggerOut.group enum %v\nwant the Checks fields %v", groups, fields)
+	}
+}
