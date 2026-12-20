@@ -17,7 +17,7 @@ import (
 )
 
 // Version is the SDK version, reported to the API on every request.
-const Version = "0.8.0"
+const Version = "0.9.0"
 
 const (
 	defaultTimeout    = 10 * time.Second
