@@ -214,14 +214,12 @@ const (
 	AttestSkippedInstallUnavailable AttestSkippedReason = "install_unavailable"
 )
 
-// EventState says whether an event was enriched.
+// EventState says whether an event was enriched. An event accepted and not
+// written yet has no state: a read answers it with ErrEventPending rather than
+// an event.
 type EventState string
 
 const (
-	// EventStatePending is accepted and not written yet. A read answers it
-	// with ErrEventPending rather than an event, so an EventObject is never in
-	// it.
-	EventStatePending EventState = "pending"
 	// EventStateEnriched is an event whose network lookup ran.
 	EventStateEnriched EventState = "enriched"
 	// EventStateUnavailable is an event whose network lookup could not run;
@@ -252,18 +250,18 @@ const (
 	StateReasonUnknown StateReason = "unknown"
 )
 
-// AnonymityNetwork is the kind of anonymizing network an address belongs to,
+// Anonymity is the kind of anonymizing network an address belongs to,
 // the value of EventNetwork.Anonymity.
-type AnonymityNetwork string
+type Anonymity string
 
 const (
-	AnonymityNetworkTor     AnonymityNetwork = "tor"
-	AnonymityNetworkRelay   AnonymityNetwork = "relay"
-	AnonymityNetworkVPN     AnonymityNetwork = "vpn"
-	AnonymityNetworkProxy   AnonymityNetwork = "proxy"
-	AnonymityNetworkHosting AnonymityNetwork = "hosting"
-	// AnonymityNetworkNone is an ordinary address, which is most of them.
-	AnonymityNetworkNone AnonymityNetwork = "none"
+	AnonymityTor     Anonymity = "tor"
+	AnonymityRelay   Anonymity = "relay"
+	AnonymityVPN     Anonymity = "vpn"
+	AnonymityProxy   Anonymity = "proxy"
+	AnonymityHosting Anonymity = "hosting"
+	// AnonymityNone is an ordinary address, which is most of them.
+	AnonymityNone Anonymity = "none"
 )
 
 // VisitorKind is what sort of client made a request.

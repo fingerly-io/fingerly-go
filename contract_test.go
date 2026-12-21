@@ -301,7 +301,7 @@ func TestGoldenEventsKeepTheirNulls(t *testing.T) {
 	web := decodeFixtureEvent(t, "event_web")
 	if !web.Identifiable() || web.Visitor.ID == nil || *web.Visitor.ID != "X9pL2mRc7KvT4bQw8NdF" ||
 		web.Device.Platform != RiskPlatformWeb || web.Network == nil || web.Network.Anonymity == nil ||
-		*web.Network.Anonymity != AnonymityNetworkNone || web.StateReason != nil {
+		*web.Network.Anonymity != AnonymityNone || web.StateReason != nil {
 		t.Errorf("event_web is %+v", web)
 	}
 	if g := web.Signals.Get(SignalBot); g == nil || g.Result != CheckResultFound || len(g.Fired) != 1 ||

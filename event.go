@@ -345,12 +345,12 @@ type EventNetwork struct {
 	// EventStateUnavailable or the country is not known.
 	Location *EventLocation `json:"location"`
 	// Anonymity is the kind of anonymizing network the address belongs to,
-	// such as AnonymityNetworkTor, or AnonymityNetworkNone for an ordinary one. Nil when
+	// such as AnonymityTor, or AnonymityNone for an ordinary one. Nil when
 	// State is EventStateUnavailable.
 	//
 	// It classifies the address; Signals says what counted for your project,
 	// so the two can differ.
-	Anonymity *AnonymityNetwork `json:"anonymity"`
+	Anonymity *Anonymity `json:"anonymity"`
 }
 
 // UnmarshalJSON decodes a network, failing when a key is missing.

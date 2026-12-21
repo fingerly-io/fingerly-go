@@ -18,9 +18,9 @@
   `identification.refused`, and `Data` raw for every type.
 - `Verify` reads `Visitor.Identifiable` and `Risk`, and its result carries
   the event object and the whole read.
-- `StateReason` and `AnonymityNetworkNone` are new constants, and the
-  instrumentation group and signal are `SignalInstrumentationDetected` and
-  `SignalInstrumentation`.
+- `StateReason` and `Anonymity` (with `AnonymityNone` for an ordinary
+  address) name their values, and the instrumentation group and signal are
+  `SignalInstrumentationDetected` and `SignalInstrumentation`.
 
 ## 0.9.0
 

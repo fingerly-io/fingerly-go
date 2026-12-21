@@ -25,8 +25,7 @@ const (
 	// VerifyNotFound: the event does not exist, or was gone when consumed.
 	// VerifyResult.Event is nil.
 	VerifyNotFound VerifyReason = "not_found"
-	// VerifyTooOld: the event is older than MaxAgeSeconds, or its
-	// occurred_at is missing or unreadable.
+	// VerifyTooOld: the event is older than MaxAgeSeconds.
 	VerifyTooOld VerifyReason = "too_old"
 	// VerifyTagMismatch: a Tag was asked for and the event's tag differs or
 	// is null.
@@ -87,8 +86,10 @@ type ConsumeResult struct {
 //
 // A failed check is a VerifyResult, not an error. Any other failure, including
 // ErrEventPending, a rate limit, a server error or a timeout, is returned
-// unchanged as the error. Verify never reads the score's value, the level or
-// the signals: that policy stays with the caller.
+// unchanged as the error. A read that is not the documented event, such as
+// one missing a key or with an unreadable occurred_at, is a decode error, as
+// from Get, and nothing is consumed. Verify never reads the score's value, the
+// level or the signals: that policy stays with the caller.
 //
 // A negative MaxAgeSeconds or an empty Tag returns ErrInvalidVerifyOptions,
 // and an invalid request id ErrInvalidRequestID, without sending anything.
@@ -117,17 +118,18 @@ func (s *EventsService) Verify(ctx context.Context, requestID string, opts *Veri
 	if err != nil {
 		return nil, err
 	}
-	read, err := decodeReadForVerify(body)
-	if err != nil {
-		return nil, err
+	var decoded EventRead
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		return nil, fmt.Errorf("fingerly: decode event: %w", err)
 	}
+	read := &decoded
 	event := &read.Event
 	failed := func(reason VerifyReason) (*VerifyResult, error) {
 		return &VerifyResult{Reason: reason, Event: event, Read: read}, nil
 	}
 
 	maxAge := time.Duration(options.MaxAgeSeconds) * time.Second
-	if event.OccurredAt.IsZero() || time.Since(event.OccurredAt) > maxAge {
+	if time.Since(event.OccurredAt) > maxAge {
 		return failed(VerifyTooOld)
 	}
 	if options.Tag != nil && (event.Tag == nil || *event.Tag != *options.Tag) {
@@ -182,48 +184,4 @@ func (s *EventsService) Consume(ctx context.Context, requestID string) (*Consume
 
 func eventPath(requestID string) string {
 	return "/events/" + url.PathEscape(requestID)
-}
-
-// zeroTime stands in for an occurred_at Verify cannot read.
-var zeroTime = json.RawMessage(`"0001-01-01T00:00:00Z"`)
-
-// decodeReadForVerify decodes an event read as Get does, except that an
-// occurred_at which is missing, null or not RFC 3339 decodes as the zero time
-// instead of failing the read, so Verify reports the event as too old.
-func decodeReadForVerify(body json.RawMessage) (*EventRead, error) {
-	var read EventRead
-	err := json.Unmarshal(body, &read)
-	if err == nil {
-		return &read, nil
-	}
-	decodeErr := fmt.Errorf("fingerly: decode event: %w", err)
-
-	var outer map[string]json.RawMessage
-	if json.Unmarshal(body, &outer) != nil {
-		return nil, decodeErr
-	}
-	original := outer["event"]
-	var event map[string]json.RawMessage
-	if json.Unmarshal(original, &event) != nil || event == nil {
-		return nil, decodeErr
-	}
-	var occurredAt time.Time
-	if raw, present := event["occurred_at"]; present && !isNull(raw) && json.Unmarshal(raw, &occurredAt) == nil {
-		// The time reads; the failure is elsewhere.
-		return nil, decodeErr
-	}
-	event["occurred_at"] = zeroTime
-	if outer["event"], err = json.Marshal(event); err != nil {
-		return nil, decodeErr
-	}
-	patched, err := json.Marshal(outer)
-	if err != nil {
-		return nil, decodeErr
-	}
-	if err := json.Unmarshal(patched, &read); err != nil {
-		return nil, fmt.Errorf("fingerly: decode event: %w", err)
-	}
-	read.Raw = keep(body)
-	read.Event.Raw = keep(original)
-	return &read, nil
 }

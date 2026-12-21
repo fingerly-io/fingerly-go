@@ -184,9 +184,6 @@ func TestVerifyReasons(t *testing.T) {
 	}{
 		{"not found", notFound, consumedOK(), "", VerifyNotFound, 0},
 		{"too old", respondJSON(http.StatusOK, freshEvent(time.Hour, nil)), consumedOK(), "", VerifyTooOld, 0},
-		{"unreadable occurred_at", respondJSON(http.StatusOK, freshEvent(0, map[string]any{"occurred_at": "yesterday"})), consumedOK(), "", VerifyTooOld, 0},
-		{"null occurred_at", respondJSON(http.StatusOK, freshEvent(0, map[string]any{"occurred_at": nil})), consumedOK(), "", VerifyTooOld, 0},
-		{"missing occurred_at", respondJSON(http.StatusOK, freshEvent(0, map[string]any{"occurred_at": absent})), consumedOK(), "", VerifyTooOld, 0},
 		{"tag mismatch", respondJSON(http.StatusOK, freshEvent(0, nil)), consumedOK(), "signup", VerifyTagMismatch, 0},
 		{"missing tag", respondJSON(http.StatusOK, freshEvent(0, map[string]any{"tag": nil})), consumedOK(), "checkout", VerifyTagMismatch, 0},
 		{"unidentifiable", respondJSON(http.StatusOK, freshEvent(0, unidentifiable)), consumedOK(), "", VerifyUnidentifiable, 0},
@@ -233,30 +230,30 @@ func TestVerifyReasons(t *testing.T) {
 	}
 }
 
-// Only occurred_at is read leniently: any other missing key fails the read,
-// as Get does, and no consume is sent.
-func TestVerifyRefusesAnEventWithAMissingKey(t *testing.T) {
-	rec := newRecorder(t, routes(respondJSON(http.StatusOK, freshEvent(0, map[string]any{
-		"occurred_at": "yesterday", "visitor.identifiable": absent,
-	})), consumedOK()))
-	result, err := testClient(rec).Events.Verify(context.Background(), testRequestID, nil)
-	if result != nil || err == nil || !strings.Contains(err.Error(), `"identifiable"`) {
-		t.Errorf("result %+v error %v", result, err)
-	}
-	if rec.consumes() != 0 {
-		t.Errorf("%d consume requests", rec.consumes())
-	}
-}
-
-// The lenient occurred_at keeps the bytes as they arrived.
-func TestVerifyKeepsTheRawEventOfAnUnreadableTime(t *testing.T) {
-	rec := newRecorder(t, routes(respondJSON(http.StatusOK, freshEvent(0, map[string]any{"occurred_at": "yesterday"})), consumedOK()))
-	result, err := testClient(rec).Events.Verify(context.Background(), testRequestID, nil)
-	if err != nil || result.Reason != VerifyTooOld {
-		t.Fatalf("result %+v error %v", result, err)
-	}
-	if !strings.Contains(string(result.Event.Raw), `"yesterday"`) || !strings.Contains(string(result.Read.Raw), `"yesterday"`) {
-		t.Errorf("Raw is %s", result.Event.Raw)
+// A missing or unreadable key fails the read, as Get does, occurred_at
+// included, and no consume is sent.
+func TestVerifyRefusesAnEventWithAMissingOrUnreadableKey(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		override map[string]any
+		mention  string
+	}{
+		{"missing identifiable", map[string]any{"visitor.identifiable": absent}, `"identifiable"`},
+		{"missing occurred_at", map[string]any{"occurred_at": absent}, `"occurred_at"`},
+		{"null occurred_at", map[string]any{"occurred_at": nil}, "occurred_at"},
+		{"unreadable occurred_at", map[string]any{"occurred_at": "yesterday"}, "yesterday"},
+		{"occurred_at without a zone", map[string]any{"occurred_at": "2026-11-17T10:00:00"}, "2026-11-17T10:00:00"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := newRecorder(t, routes(respondJSON(http.StatusOK, freshEvent(0, tt.override)), consumedOK()))
+			result, err := testClient(rec).Events.Verify(context.Background(), testRequestID, nil)
+			if result != nil || err == nil || !strings.Contains(err.Error(), tt.mention) {
+				t.Errorf("result %+v error %v", result, err)
+			}
+			if rec.consumes() != 0 {
+				t.Errorf("%d consume requests", rec.consumes())
+			}
+		})
 	}
 }
 

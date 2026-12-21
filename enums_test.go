@@ -124,7 +124,6 @@ func TestEnumWireValues(t *testing.T) {
 		{string(AttestSkippedTimeout), "timeout"},
 		{string(AttestSkippedBackoff), "backoff"},
 		{string(AttestSkippedInstallUnavailable), "install_unavailable"},
-		{string(EventStatePending), "pending"},
 		{string(EventStateEnriched), "enriched"},
 		{string(EventStateUnavailable), "unavailable"},
 		{string(StateReasonNoIPDatabase), "no-ip-database"},
@@ -133,12 +132,12 @@ func TestEnumWireValues(t *testing.T) {
 		{string(StateReasonIPDatabaseRecordUnreadable), "ip-database-record-unreadable"},
 		{string(StateReasonNoEnricherConfigured), "no-enricher-configured"},
 		{string(StateReasonUnknown), "unknown"},
-		{string(AnonymityNetworkTor), "tor"},
-		{string(AnonymityNetworkRelay), "relay"},
-		{string(AnonymityNetworkVPN), "vpn"},
-		{string(AnonymityNetworkProxy), "proxy"},
-		{string(AnonymityNetworkHosting), "hosting"},
-		{string(AnonymityNetworkNone), "none"},
+		{string(AnonymityTor), "tor"},
+		{string(AnonymityRelay), "relay"},
+		{string(AnonymityVPN), "vpn"},
+		{string(AnonymityProxy), "proxy"},
+		{string(AnonymityHosting), "hosting"},
+		{string(AnonymityNone), "none"},
 		{string(CheckResultFound), "found"},
 		{string(CheckResultNotFound), "not_found"},
 		{string(CheckResultNotChecked), "not_checked"},
@@ -279,7 +278,7 @@ func TestEnumFieldsDecode(t *testing.T) {
 	}
 	if event.State != EventStateUnavailable || event.Environment != EnvironmentProduction ||
 		event.Device.Platform != RiskPlatformIOS || event.SDK.Platform != SDKPlatformReactNativeIOS ||
-		*event.Network.Anonymity != AnonymityNetworkRelay || event.Risk.Level != SuspectLevelHigh ||
+		*event.Network.Anonymity != AnonymityRelay || event.Risk.Level != SuspectLevelHigh ||
 		*event.StateReason != "reason_from_the_future" {
 		t.Errorf("unexpected event fields: %+v", event)
 	}
@@ -352,8 +351,8 @@ func TestEventEnumsMatchTheAPIDocument(t *testing.T) {
 		{"EventSDK", "platform", strs(string(SDKPlatformWeb), string(SDKPlatformIOS), string(SDKPlatformAndroid),
 			string(SDKPlatformReactNativeIOS), string(SDKPlatformReactNativeAndroid), string(SDKPlatformFlutterIOS),
 			string(SDKPlatformFlutterAndroid), string(SDKPlatformLynxIOS), string(SDKPlatformLynxAndroid))},
-		{"EventNetwork", "anonymity", strs(string(AnonymityNetworkTor), string(AnonymityNetworkRelay), string(AnonymityNetworkVPN),
-			string(AnonymityNetworkProxy), string(AnonymityNetworkHosting), string(AnonymityNetworkNone))},
+		{"EventNetwork", "anonymity", strs(string(AnonymityTor), string(AnonymityRelay), string(AnonymityVPN),
+			string(AnonymityProxy), string(AnonymityHosting), string(AnonymityNone))},
 		{"EventAIVerification", "method", strs(string(AIVerificationSignature), string(AIVerificationIPList), string(AIVerificationReverseDNS), string(AIVerificationNone))},
 		{"EventAIVerification", "result", strs(string(AIVerificationPass), string(AIVerificationFail), string(AIVerificationNotAttempted))},
 		{"EventAI", "purpose", strs(string(AIPurposeTraining), string(AIPurposeSearch), string(AIPurposeUserFetch), string(AIPurposeAgent))},
