@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -13,43 +14,43 @@ import (
 func TestEnumWireValues(t *testing.T) {
 	cases := map[string]string{
 		// Signal groups.
-		string(SignalTor):                   "tor",
-		string(SignalDatacenterProxy):       "datacenter_proxy",
-		string(SignalResidentialProxy):      "residential_proxy",
-		string(SignalVPN):                   "vpn",
-		string(SignalIPBlocklist):           "ip_blocklist",
-		string(SignalIPReputation):          "ip_reputation",
-		string(SignalNetworkAnomaly):        "network_anomaly",
-		string(SignalLocationSpoofing):      "location_spoofing",
-		string(SignalIOSSimulator):          "ios_simulator",
-		string(SignalAndroidEmulator):       "android_emulator",
-		string(SignalVirtualMachine):        "virtual_machine",
-		string(SignalJailbrokenDevice):      "jailbroken_device",
-		string(SignalRootedDevice):          "rooted_device",
-		string(SignalBootloaderUnlocked):    "bootloader_unlocked",
-		string(SignalClonedApp):             "cloned_app",
-		string(SignalDeviceFarm):            "device_farm",
-		string(SignalMITMAttack):            "mitm_attack",
-		string(SignalFridaDetected):         "frida_detected",
-		string(SignalBrowserTampering):      "browser_tampering",
-		string(SignalFingerprintSuppressed): "fingerprint_suppressed",
-		string(SignalIdentityObfuscated):    "identity_obfuscated",
-		string(SignalDeveloperTools):        "developer_tools",
-		string(SignalRemoteControl):         "remote_control",
-		string(SignalBot):                   "bot",
-		string(SignalHighActivity):          "high_activity",
-		string(SignalIncognitoMode):         "incognito_mode",
-		string(SignalPrivacySettings):       "privacy_settings",
-		string(SignalEmbeddedWebView):       "embedded_web_view",
-		string(SignalActiveCall):            "active_call",
-		string(SignalAttestationMissing):    "attestation_missing",
-		string(SignalAttestationFailed):     "attestation_failed",
-		string(SignalDeviceInconsistent):    "device_inconsistent",
-		string(SignalReportIncomplete):      "report_incomplete",
-		string(SignalCustomRootCA):          "custom_root_ca",
-		string(SignalSecondaryUserProfile):  "secondary_user_profile",
-		string(SignalPrivateProfile):        "private_profile",
-		// Raw detectors.
+		string(SignalTor):                     "tor",
+		string(SignalDatacenterProxy):         "datacenter_proxy",
+		string(SignalResidentialProxy):        "residential_proxy",
+		string(SignalVPN):                     "vpn",
+		string(SignalIPBlocklist):             "ip_blocklist",
+		string(SignalIPReputation):            "ip_reputation",
+		string(SignalNetworkAnomaly):          "network_anomaly",
+		string(SignalLocationSpoofing):        "location_spoofing",
+		string(SignalIOSSimulator):            "ios_simulator",
+		string(SignalAndroidEmulator):         "android_emulator",
+		string(SignalVirtualMachine):          "virtual_machine",
+		string(SignalJailbrokenDevice):        "jailbroken_device",
+		string(SignalRootedDevice):            "rooted_device",
+		string(SignalBootloaderUnlocked):      "bootloader_unlocked",
+		string(SignalClonedApp):               "cloned_app",
+		string(SignalDeviceFarm):              "device_farm",
+		string(SignalMITMAttack):              "mitm_attack",
+		string(SignalInstrumentationDetected): "instrumentation_detected",
+		string(SignalBrowserTampering):        "browser_tampering",
+		string(SignalFingerprintSuppressed):   "fingerprint_suppressed",
+		string(SignalIdentityObfuscated):      "identity_obfuscated",
+		string(SignalDeveloperTools):          "developer_tools",
+		string(SignalRemoteControl):           "remote_control",
+		string(SignalBot):                     "bot",
+		string(SignalHighActivity):            "high_activity",
+		string(SignalIncognitoMode):           "incognito_mode",
+		string(SignalPrivacySettings):         "privacy_settings",
+		string(SignalEmbeddedWebView):         "embedded_web_view",
+		string(SignalActiveCall):              "active_call",
+		string(SignalAttestationMissing):      "attestation_missing",
+		string(SignalAttestationFailed):       "attestation_failed",
+		string(SignalDeviceInconsistent):      "device_inconsistent",
+		string(SignalReportIncomplete):        "report_incomplete",
+		string(SignalCustomRootCA):            "custom_root_ca",
+		string(SignalSecondaryUserProfile):    "secondary_user_profile",
+		string(SignalPrivateProfile):          "private_profile",
+		// Signals.
 		string(SignalProxy):                            "proxy",
 		string(SignalDatacenterIP):                     "datacenter_ip",
 		string(SignalResidentialProxyLowConfidence):    "residential_proxy_low_confidence",
@@ -78,7 +79,7 @@ func TestEnumWireValues(t *testing.T) {
 		string(SignalRepeatedReinstall):                "repeated_reinstall",
 		string(SignalDeviceActivityHigh):               "device_activity_high",
 		string(SignalDeviceActivityVeryHigh):           "device_activity_very_high",
-		string(SignalFrida):                            "frida",
+		string(SignalInstrumentation):                  "instrumentation",
 		string(SignalTampering):                        "tampering",
 		string(SignalAntidetectBrowser):                "antidetect_browser",
 		string(SignalAutomation):                       "automation",
@@ -126,11 +127,25 @@ func TestEnumWireValues(t *testing.T) {
 		{string(EventStatePending), "pending"},
 		{string(EventStateEnriched), "enriched"},
 		{string(EventStateUnavailable), "unavailable"},
+		{string(StateReasonNoIPDatabase), "no-ip-database"},
+		{string(StateReasonClientAddressUnusable), "client-address-unusable"},
+		{string(StateReasonIPDatabaseNotLoaded), "ip-database-not-loaded"},
+		{string(StateReasonIPDatabaseRecordUnreadable), "ip-database-record-unreadable"},
+		{string(StateReasonNoEnricherConfigured), "no-enricher-configured"},
+		{string(StateReasonUnknown), "unknown"},
 		{string(AnonymityNetworkTor), "tor"},
 		{string(AnonymityNetworkRelay), "relay"},
 		{string(AnonymityNetworkVPN), "vpn"},
 		{string(AnonymityNetworkProxy), "proxy"},
 		{string(AnonymityNetworkHosting), "hosting"},
+		{string(AnonymityNetworkNone), "none"},
+		{string(CheckResultFound), "found"},
+		{string(CheckResultNotFound), "not_found"},
+		{string(CheckResultNotChecked), "not_checked"},
+		{string(CheckReasonNoHistory), "no_history"},
+		{string(CheckReasonLearning), "learning"},
+		{string(CheckReasonNotInReport), "not_in_report"},
+		{string(CheckReasonNotSupported), "not_supported"},
 		{BrowserBrave, "Brave"},
 		{BrowserChrome, "Chrome"},
 		{BrowserDuckDuckGo, "DuckDuckGo"},
@@ -236,39 +251,48 @@ func TestEnumWireValues(t *testing.T) {
 // The typed fields decode the wire values into the constants, and keep a
 // value this build has no constant for exactly as it arrived.
 func TestEnumFieldsDecode(t *testing.T) {
-	var event Event
-	body := `{
-		"request_id": "r", "visitor_id": "v", "occurred_at": "2026-09-17T12:00:00Z",
-		"state": "enriched", "environment": "production", "platform": "ios",
-		"sdk_platform": "react-native-ios", "sdk_version": "0.3.0",
-		"anonymity_network": "relay", "suspect_score": 9, "suspect_level": "high",
-		"triggers": [
-			{"signal": "fingerprint_suppressed", "weight": 5, "confidence": "medium"},
-			{"signal": "signal_from_the_future", "weight": 1, "confidence": "certain"}
-		],
-		"has_document": false
-	}`
-	if err := json.Unmarshal([]byte(body), &event); err != nil {
+	raw, err := json.Marshal(eventObject(map[string]any{
+		"environment":       "production",
+		"device.platform":   "ios",
+		"sdk.platform":      "react-native-ios",
+		"network.anonymity": "relay",
+		"risk":              map[string]any{"score": 9, "level": "high", "threshold": 8},
+		"signals.bot": map[string]any{
+			"result": "found", "confidence": "certain", "partial": false, "reason": nil,
+			"fired": []any{
+				map[string]any{"signal": "fingerprint_suppressed", "weight": 5, "confidence": "medium"},
+				map[string]any{"signal": "signal_from_the_future", "weight": 1, "confidence": "certain"},
+			},
+		},
+		"signals.tor": map[string]any{
+			"result": "not_checked", "confidence": nil, "partial": false, "reason": "reason_from_the_future", "fired": []any{},
+		},
+		"state":        "unavailable",
+		"state_reason": "reason_from_the_future",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var event EventObject
+	if err := json.Unmarshal(raw, &event); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if event.State != EventStateEnriched || event.Environment != EnvironmentProduction ||
-		event.Platform != RiskPlatformIOS || event.AnonymityNetwork != AnonymityNetworkRelay ||
-		event.SuspectLevel != SuspectLevelHigh {
+	if event.State != EventStateUnavailable || event.Environment != EnvironmentProduction ||
+		event.Device.Platform != RiskPlatformIOS || event.SDK.Platform != SDKPlatformReactNativeIOS ||
+		*event.Network.Anonymity != AnonymityNetworkRelay || event.Risk.Level != SuspectLevelHigh ||
+		*event.StateReason != "reason_from_the_future" {
 		t.Errorf("unexpected event fields: %+v", event)
 	}
-	if event.Triggers[0].Signal != SignalFingerprintSuppressed || event.Triggers[0].Confidence != ConfidenceMedium {
-		t.Errorf("trigger 0 = %+v", event.Triggers[0])
+	bot := event.Signals.Bot
+	if *bot.Confidence != "certain" || bot.Fired[0].Signal != SignalFingerprintSuppressed ||
+		*bot.Fired[0].Confidence != ConfidenceMedium {
+		t.Errorf("bot = %+v", bot)
 	}
-	if event.Triggers[1].Signal != "signal_from_the_future" || event.Triggers[1].Confidence != "certain" {
-		t.Errorf("unknown values were not kept: %+v", event.Triggers[1])
+	if bot.Fired[1].Signal != "signal_from_the_future" || *bot.Fired[1].Confidence != "certain" {
+		t.Errorf("unknown values were not kept: %+v", bot.Fired[1])
 	}
-
-	var envelope WebhookEvent
-	if err := json.Unmarshal([]byte(`{"type":"visitor.suspect","environment":"test"}`), &envelope); err != nil {
-		t.Fatalf("decode envelope: %v", err)
-	}
-	if envelope.Type != WebhookVisitorSuspect || envelope.Environment != WebhookEnvironmentTest {
-		t.Errorf("envelope = %+v", envelope)
+	if tor := event.Signals.Tor; tor.Result != CheckResultNotChecked || *tor.Reason != "reason_from_the_future" {
+		t.Errorf("tor = %+v", tor)
 	}
 
 	var report EventRiskReport
@@ -279,6 +303,112 @@ func TestEnumFieldsDecode(t *testing.T) {
 		report.Triggers[0].Signal != SignalVPNPublic {
 		t.Errorf("report = %+v", report)
 	}
+}
+
+// Each closed set the API document declares on the event object, the refusal
+// and the webhook envelope is one this release names: a value the server
+// adds fails here until its constant is added.
+func TestEventEnumsMatchTheAPIDocument(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(contractDir, "openapi.json"))
+	if err != nil {
+		t.Fatalf("read openapi: %v", err)
+	}
+	var spec struct {
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]struct {
+					Enum []any `json:"enum"`
+				} `json:"properties"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		t.Fatalf("decode openapi: %v", err)
+	}
+	strs := func(values ...string) []string { return values }
+	signals := []string{}
+	for _, s := range allSignals {
+		signals = append(signals, string(s))
+	}
+	for _, c := range []struct {
+		schema, property string
+		names            []string
+	}{
+		{"EventObject", "environment", strs(string(EnvironmentProduction), string(EnvironmentStaging), string(EnvironmentDevelopment))},
+		{"EventObject", "state", strs(string(EventStateEnriched), string(EventStateUnavailable))},
+		{"EventObject", "state_reason", strs(string(StateReasonNoIPDatabase), string(StateReasonClientAddressUnusable),
+			string(StateReasonIPDatabaseNotLoaded), string(StateReasonIPDatabaseRecordUnreadable),
+			string(StateReasonNoEnricherConfigured), string(StateReasonUnknown))},
+		{"EventVisitor", "kind", strs(string(VisitorKindHuman), string(VisitorKindAIBot), string(VisitorKindAutomation), string(VisitorKindSearchCrawler))},
+		{"EventRisk", "level", strs(string(SuspectLevelLow), string(SuspectLevelMedium), string(SuspectLevelHigh))},
+		{"EventSignalGroup", "result", strs(string(CheckResultFound), string(CheckResultNotFound), string(CheckResultNotChecked))},
+		{"EventSignalGroup", "confidence", strs(string(ConfidenceLow), string(ConfidenceMedium), string(ConfidenceHigh))},
+		{"EventSignalGroup", "reason", strs(string(CheckReasonNoHistory), string(CheckReasonLearning), string(CheckReasonNotInReport), string(CheckReasonNotSupported))},
+		{"EventFiredSignal", "confidence", strs(string(ConfidenceLow), string(ConfidenceMedium), string(ConfidenceHigh))},
+		{"EventFiredSignal", "signal", signals},
+		{"EventDevice", "platform", strs(string(RiskPlatformWeb), string(RiskPlatformAndroid), string(RiskPlatformIOS))},
+		{"EventDevice", "kind", strs(string(DeviceKindDesktop), string(DeviceKindMobile), string(DeviceKindTablet), string(DeviceKindServer))},
+		{"EventDevice", "os", strs(string(OSAndroid), string(OSChromeOS), string(OSIOS), string(OSLinux), string(OSMacOS), string(OSWindows))},
+		{"EventSDK", "platform", strs(string(SDKPlatformWeb), string(SDKPlatformIOS), string(SDKPlatformAndroid),
+			string(SDKPlatformReactNativeIOS), string(SDKPlatformReactNativeAndroid), string(SDKPlatformFlutterIOS),
+			string(SDKPlatformFlutterAndroid), string(SDKPlatformLynxIOS), string(SDKPlatformLynxAndroid))},
+		{"EventNetwork", "anonymity", strs(string(AnonymityNetworkTor), string(AnonymityNetworkRelay), string(AnonymityNetworkVPN),
+			string(AnonymityNetworkProxy), string(AnonymityNetworkHosting), string(AnonymityNetworkNone))},
+		{"EventAIVerification", "method", strs(string(AIVerificationSignature), string(AIVerificationIPList), string(AIVerificationReverseDNS), string(AIVerificationNone))},
+		{"EventAIVerification", "result", strs(string(AIVerificationPass), string(AIVerificationFail), string(AIVerificationNotAttempted))},
+		{"EventAI", "purpose", strs(string(AIPurposeTraining), string(AIPurposeSearch), string(AIPurposeUserFetch), string(AIPurposeAgent))},
+		{"EventAI", "runtime", strs(string(AIRuntimeProviderCloud), string(AIRuntimeHostedBrowser), string(AIRuntimeUserDevice))},
+	} {
+		schema, ok := spec.Components.Schemas[c.schema]
+		if !ok {
+			t.Errorf("no %s schema", c.schema)
+			continue
+		}
+		var declared []string
+		for _, value := range schema.Properties[c.property].Enum {
+			if s, ok := value.(string); ok {
+				declared = append(declared, s)
+			}
+		}
+		sort.Strings(declared)
+		names := append([]string(nil), c.names...)
+		sort.Strings(names)
+		if strings.Join(declared, ",") != strings.Join(names, ",") {
+			t.Errorf("%s.%s:\n constants %v\n contract  %v", c.schema, c.property, names, declared)
+		}
+	}
+
+	// The refusal reasons the document declares all have a constant.
+	have := map[string]bool{}
+	for _, r := range []RefusalReason{RefusalExpiredKey, RefusalRevokedKey, RefusalOriginNotAllowed,
+		RefusalSecretKeyInApp, RefusalAppNotConfigured, RefusalAppNotAllowed, RefusalOrganizationSuspended,
+		RefusalBillingBlocked, RefusalNoCredit, RefusalRateLimited} {
+		have[string(r)] = true
+	}
+	for _, value := range spec.Components.Schemas["Refusal"].Properties["reason"].Enum {
+		if !have[value.(string)] {
+			t.Errorf("Refusal.reason %q has no constant", value)
+		}
+	}
+}
+
+// allSignals is every signal an EventFiredSignal can name: the signals, and
+// the groups that are also a signal.
+var allSignals = []Signal{
+	SignalIncognito, SignalPrivateRecurrence, SignalTampering, SignalAntidetectBrowser, SignalAutomation,
+	SignalFetchMetadataMissing, SignalWebTicketMissing, SignalWebTicketInvalid, SignalBadBot, SignalAISpoofed,
+	SignalDeviceFarm, SignalHighActivity, SignalVirtualMachine, SignalFingerprintSuppressed,
+	SignalIdentityObfuscated, SignalEmbeddedWebView, SignalPrivacySettings, SignalRemoteControl,
+	SignalDeveloperTools, SignalGeoMismatch, SignalDeviceInconsistent, SignalReportIncomplete,
+	SignalVPNPublic, SignalVPNOSMismatch, SignalVPNRelay, SignalVPNLowConfidence, SignalVPNMediumConfidence,
+	SignalVPNHighConfidence, SignalTor, SignalProxy, SignalResidentialProxy, SignalResidentialProxyLowConfidence,
+	SignalResidentialProxyMediumConfidence, SignalResidentialProxyHighConfidence, SignalIPBlocklistEmailSpam,
+	SignalIPBlocklistAttackSource, SignalIPAbuser, SignalDatacenterIP, SignalBogonIP, SignalAnycastIP,
+	SignalEmulator, SignalRootApps, SignalBootloaderUnlocked, SignalAppCloner, SignalPlayDeviceIntegrityFailed,
+	SignalPlayAppUnrecognized, SignalDeviceActivityHigh, SignalDeviceActivityVeryHigh, SignalInstrumentation,
+	SignalMITMAttack, SignalActiveCall, SignalAttestationFailed, SignalAttestationMissing,
+	SignalAttestationDowngrade, SignalProbeErrors, SignalCustomRootCA, SignalSecondaryUserProfile,
+	SignalPrivateProfile, SignalVPNMobile, SignalJailbreak, SignalSimulator, SignalRepeatedReinstall,
 }
 
 // The AI agent and provider identifiers, listed literally, are exactly the

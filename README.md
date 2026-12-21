@@ -32,7 +32,7 @@ Go 1.22 or newer. No dependencies outside the standard library.
 **2. Install.**
 
 ```sh
-go get github.com/fingerly-io/fingerly-go@v0.9.0
+go get github.com/fingerly-io/fingerly-go@v1.0.0
 ```
 
 **3. Read an event.**
@@ -42,7 +42,8 @@ import fingerly "github.com/fingerly-io/fingerly-go"
 
 client := fingerly.New(os.Getenv("FINGERLY_SECRET_KEY"))
 
-event, err := client.Events.Get(ctx, requestID)
+read, err := client.Events.Get(ctx, requestID)
+event := read.Event // the event object: Visitor, Risk, Signals, Device, Network, Velocity
 page, err := client.Events.List(ctx, &fingerly.EventListParams{Level: fingerly.SuspectLevelHigh, Limit: 50})
 ```
 
@@ -56,6 +57,7 @@ ok := fingerly.VerifyWebhook(
 	r.Header.Get("X-Fingerly-Timestamp"),
 	r.Header.Get("X-Fingerly-Signature"),
 )
+delivery, err := fingerly.ParseWebhook(body) // after ok, on the same bytes
 ```
 
 Full documentation: [docs.fingerly.io/docs/sdks/go](https://docs.fingerly.io/docs/sdks/go).
@@ -76,9 +78,12 @@ Full documentation: [docs.fingerly.io/docs/sdks/go](https://docs.fingerly.io/doc
 - [Read events](#read-events)
 - [Deadlines and cancellation](#deadlines-and-cancellation)
 - [Errors](#errors)
+- [The event object](#the-event-object)
 - [Unscored events](#unscored-events)
-- [Checks, visitor times and velocity](#checks-visitor-times-and-velocity)
+- [Signals](#signals)
+- [Visitor, network and velocity](#visitor-network-and-velocity)
 - [Read an event you just identified](#read-an-event-you-just-identified)
+- [Named values](#named-values)
 - [Verify a backend action](#verify-a-backend-action)
 - [DeviceCheck bits on iOS](#devicecheck-bits-on-ios)
 - [Verify webhooks](#verify-webhooks)
@@ -134,9 +139,43 @@ A read that got no complete answer (refused, reset, timed out, or broken off mid
 
 Printing a `Client`, `Proxy`, `ProxyOptions` or `AgentSightings` with any `fmt` verb, `slog` or `encoding/json` shows the keys as `[redacted]`.
 
+## The event object
+
+`Events.Get` answers an `*EventRead`: the event object in `Event`, and beside it `HasDocument`, `ConsumedAt` and `Document`. `Events.List` answers an `*EventList` whose `Rows` are event objects, with `Page` and `PageSize`. A webhook delivery carries the same event object (see [Verify webhooks](#verify-webhooks)).
+
+```go
+read, err := client.Events.Get(ctx, requestID)
+if err != nil {
+	return err
+}
+event := read.Event
+if event.Visitor.Identifiable && event.Risk != nil && event.Risk.Level == fingerly.SuspectLevelHigh {
+	log.Printf("visitor %s scored %d", *event.Visitor.ID, event.Risk.Score)
+}
+```
+
+| Field | Type | Nil when |
+| --- | --- | --- |
+| `RequestID`, `ProjectID` | `string` | never |
+| `OccurredAt` | `time.Time` | never |
+| `Environment` | `Environment` | never |
+| `Origin`, `Tag` | `*string` | not sent with the request |
+| `State` | `EventState` | never |
+| `StateReason` | `*StateReason` | `State` is `EventStateEnriched` |
+| `Page` | `*EventPage` (`Host`, `Path`) | the report named no page |
+| `Visitor` | `EventVisitor` | never |
+| `Risk` | `*EventRisk` (`Score`, `Level`, `Threshold`) | the event was not scored |
+| `Signals` | `*EventSignals` | the event was not scored |
+| `Device` | `EventDevice` (`Platform`, `Kind`, `OS`, `Agent`) | never |
+| `SDK` | `EventSDK` (`Platform`, `Version`, `KeyID`) | never |
+| `Network` | `*EventNetwork` (`IPNetwork`, `ASN`, `Location`, `Anonymity`) | the request had no usable address |
+| `Velocity` | `*EventVelocity` (`Minutes5`, `Hours1`, `Hours24`) | nothing was counted |
+
+Every key is always present in the answer. A pointer is nil when the API sent `null`, for the reason the table and each field's documentation give; a key missing from the answer fails decoding, so a nil never stands for a key that was not sent. Times are UTC. A value the server adds after this release, such as a new visitor kind, decodes as a value no constant names; a signal group it adds lands in `EventSignals.Other`; and a key it adds is kept in `EventObject.Raw`, the object exactly as it arrived. `EventRead.Raw` and `EventList.Raw` keep the whole response body.
+
 ## Unscored events
 
-`Event.SuspectScore` is a `*int` because nil means unscored, which must never be read as zero: a visitor about whom nothing fired scores 0, while a submission that was never enriched has no score at all. `Scored()` and `Score()` state that distinction at the call site.
+`EventObject.Risk` is nil when the event was not scored, which must never be read as zero: a visitor about whom nothing counted scores 0, while a submission that was never enriched has no score at all. `Scored()` and `Score()` state that distinction at the call site. `Risk.Threshold` is the project threshold the level was set against, nil on an event recorded before it was kept.
 
 ```go
 score, ok := event.Score()
@@ -145,77 +184,100 @@ if !ok {
 }
 ```
 
-`Event.Raw` and `EventPage.Raw` keep the response body exactly as it arrived, so a field the API adds later is reachable without an SDK upgrade.
+## Signals
 
-## Checks, visitor times and velocity
+`EventObject.Signals` answers every signal group on a scored event. Each group has a field, such as `Signals.VPN`, and `Signals.Get(group)` reads one by its `Signal` constant. Each `*EventSignalGroup` carries:
 
-`Event.Checks` answers every group that applies on the event's platform: `CheckResultFound` (with `Confidence`), `CheckResultNotFound` (checked and not found, which does not prove it absent; `Partial` marks an answer some of whose checks could not run) or `CheckResultNotChecked` (with a `Reason`, such as `CheckReasonNoHistory` or `CheckReasonNotSupported`). Each group has a field, such as `Checks.VPN`, and `Checks.Get(group)` reads one by its `Signal` constant. A group with no entry has an empty `Result`. A group this release has no field for lands in `Checks.Other`, and a reason it has no constant for is kept as it arrived. `Checks` is nil on an unscored event, and `Get` is safe on nil.
+- `Result`: `CheckResultFound` (at least one of the group's signals counts), `CheckResultNotFound` (checked and none counts, which does not prove it absent) or `CheckResultNotChecked`;
+- `Confidence`: the highest confidence among the fired signals, with `CheckResultFound`; nil otherwise;
+- `Partial`: true with `CheckResultNotFound` when some of the group's signals could not run;
+- `Reason`: why the group was not checked, such as `CheckReasonNoHistory` or `CheckReasonNotSupported`; nil otherwise;
+- `Fired`: the signals that count, each with `Signal` (such as `SignalVPNPublic`), `Weight` and `Confidence`. Empty unless found.
+
+A group is nil when the event did not record it, such as a group added after the event. A group this release has no field for lands in `Signals.Other`, and `Get` and `Each` read it too. `Signals` is nil on an unscored event, and `Get` and `Each` are safe on nil. The score is the sum of the fired weights.
 
 ```go
-switch event.Checks.Get(fingerly.SignalVPN).Result {
-case fingerly.CheckResultFound:
-	// A VPN was found.
-case fingerly.CheckResultNotChecked:
-	// Not checked on this event: decide on something else.
+if g := event.Signals.Get(fingerly.SignalVPN); g != nil {
+	switch g.Result {
+	case fingerly.CheckResultFound:
+		// A VPN counted.
+	case fingerly.CheckResultNotChecked:
+		// Not checked on this event: decide on something else.
+	}
 }
-if event.Checks != nil && event.Checks.ResidentialProxy.Result == fingerly.CheckResultNotFound &&
-	!event.Checks.ResidentialProxy.Partial {
-	// Checked in full, and nothing was found.
+if g := event.Signals.ResidentialProxy; g != nil && g.Result == fingerly.CheckResultNotFound && !g.Partial {
+	// Checked in full, and nothing counted.
 }
+event.Signals.Each(func(group fingerly.Signal, entry *fingerly.EventSignalGroup) {
+	if entry != nil && entry.Result == fingerly.CheckResultFound {
+		log.Printf("%s found", group)
+	}
+})
 ```
 
-`Event.Visitor` carries `FirstSeenAt` and `LastSeenAt` (the visit before this one; zero for a new visitor). `Event.Velocity` counts identifications over `Minutes5`, `Hours1` and `Hours24`, for this visitor (`Events`) and for this address (`IPEvents`). `DistinctNetworks` counts the distinct networks (an IPv4 /24 or an IPv6 /40) the visitor came from over the same windows, including this request's, and `DistinctCountries` the distinct countries. These two are exact to the minute, while `Hours1` and `Hours24` of `Events` and `IPEvents` are bucketed and can cover up to five minutes or an hour more. `DistinctNetworks` stops at 48, meaning 48 or more, and can rarely be one low; `DistinctCountries` stops at 16, meaning 16 or more. A dual-stack visitor that moves between IPv4 and IPv6, or one behind a relay that rotates exits, counts each network. Each is nil when unknown. Each trigger names the raw signal that fired (`Signal`, such as `SignalVPNPublic`) and the group it was scored under (`Group`, such as `SignalVPN`), so compare `Group` to act on a group.
+## Visitor, network and velocity
+
+`EventObject.Visitor` says who the visitor is. `Identifiable` is false when the report carried too little to identify anyone; then `ID` is nil and `Confidence` is 0. Otherwise `ID` is the stable visitor identifier, `IsNew` says whether this is the first visit, `Confidence` runs from 0 to 100, `FirstSeenAt` is when the visitor was first seen, and `LastSeenAt` is the visit before this one (nil for a new visitor). `Kind` is `VisitorKindHuman`, `VisitorKindAIBot`, `VisitorKindAutomation` or `VisitorKindSearchCrawler`.
+
+`EventObject.Device.Platform` is the platform the report came from (`RiskPlatformWeb`, `RiskPlatformAndroid` or `RiskPlatformIOS`), while `EventObject.SDK.Platform` names the SDK that sent it, which can be a bridge such as `SDKPlatformReactNativeIOS`.
+
+`EventObject.Network` is nil when the request had no usable address. `IPNetwork` is the network the request came from (an IPv4 /24 or an IPv6 /40, never the address). `ASN`, `Location` and `Anonymity` are nil when the event is unavailable; otherwise `Anonymity` is `AnonymityNetworkTor`, `AnonymityNetworkRelay`, `AnonymityNetworkVPN`, `AnonymityNetworkProxy`, `AnonymityNetworkHosting`, or `AnonymityNetworkNone` for an ordinary address. `Anonymity` classifies the address, while `Signals` says what counted for your project, so the two can differ.
+
+`EventObject.Velocity` counts over three windows, `Minutes5`, `Hours1` and `Hours24`, each up to and including this event. Each window has four counts: `Events` (this visitor's identifications), `IPEvents` (identifications from this address, by anyone), `DistinctNetworks` (the distinct networks the visitor came from, an IPv4 /24 or an IPv6 /40, up to 48, meaning 48 or more, and rarely one low) and `DistinctCountries` (the distinct countries, up to 16, meaning 16 or more). The two distinct counts are exact to the minute, while `Hours1` and `Hours24` of `Events` and `IPEvents` can cover up to five minutes or an hour more. A dual-stack visitor that moves between IPv4 and IPv6, or one behind a relay that rotates exits, counts each network. A count is nil when it does not apply (`Events` for an unidentifiable visitor, `IPEvents` without a network) or was not counted, and a count nil in one window is nil in all three.
 
 ## Read an event you just identified
 
 ```go
-event, err := client.Events.Get(ctx, requestID)
+read, err := client.Events.Get(ctx, requestID)
 ```
 
 If the event is not recorded yet, the error matches `ErrEventPending` and its `*APIError` carries `RetryAfter`. That is not a verdict: try again after that many seconds, or verify asynchronously, for example from a webhook. The SDK never retries on its own. `ErrEventNotFound` means the request id was never issued or the event is past retention.
 
-The archived `Document` arrives moments after the event itself, so check `HasDocument` rather than assuming it is there, and call `event.ParseDocument()` to decode it into a typed `*EventDocument` (including `*Attestation` and `*EventRiskReport`). When a submission is unidentifiable (`!event.Identifiable()`, such as insufficient entropy, a genuine embedded WebView, or an unmatched high-risk Web payload), `event.VisitorID` is `""`; there are no `deferred_token`, `deferred_signals` or `supplements` fields in `v: 3`.
+The archived `Document` arrives moments after the event itself, so check `read.HasDocument` rather than assuming it is there, and call `read.ParseDocument()` to decode it into a typed `*EventDocument` (including `*Attestation` and `*EventRiskReport`). `read.ConsumedAt` is when the event was first consumed, nil while it has not been. When a submission is unidentifiable (`!read.Event.Identifiable()`, such as insufficient entropy, a genuine embedded WebView, or an unmatched high-risk Web payload), `read.Event.Visitor.ID` is nil.
+
+A native `Attestation` also carries `AttestSkipped` (the app's reason for sending no proof) and `Downgrade` (the report named an install an attested device owns).
+
+## Named values
 
 Every closed set the API reports is a named string type with a constant per value, so compare against the constants rather than string literals:
 
 | Type | Fields | Constants |
 | --- | --- | --- |
-| `Signal` | `EventTrigger.Group` and `Checks.Get` (groups), `EventTrigger.Signal` and `EventRiskTrigger.Signal` (raw signals) | `SignalVPN`, `SignalBot`, `SignalFingerprintSuppressed`, `SignalAttestationFailed`, `SignalVPNPublic`, ... (every group and raw signal) |
-| `SuspectLevel` | `Event.SuspectLevel`, `EventRiskReport.Level`, `EventListParams.Level` | `SuspectLevelLow`, `SuspectLevelMedium`, `SuspectLevelHigh` |
-| `Confidence` | `EventTrigger.Confidence`, `EventRiskTrigger.Confidence`, `Check.Confidence` | `ConfidenceLow`, `ConfidenceMedium`, `ConfidenceHigh` |
-| `CheckResult` | `Check.Result` | `CheckResultFound`, `CheckResultNotFound`, `CheckResultNotChecked` |
-| `CheckReason` | `Check.Reason`, which the server may add to, so keep a default branch | `CheckReasonNoHistory`, `CheckReasonLearning`, `CheckReasonNotInReport`, `CheckReasonNotSupported` |
+| `Signal` | `EventSignals.Get` and the `EventSignals` keys (groups), `EventFiredSignal.Signal` and `EventRiskTrigger.Signal` (signals) | `SignalVPN`, `SignalBot`, `SignalInstrumentationDetected`, `SignalFingerprintSuppressed`, `SignalAttestationFailed`, `SignalVPNPublic`, `SignalInstrumentation`, ... (every group and signal) |
+| `SuspectLevel` | `EventRisk.Level`, `EventRiskReport.Level`, `EventListParams.Level` | `SuspectLevelLow`, `SuspectLevelMedium`, `SuspectLevelHigh` |
+| `Confidence` | `EventSignalGroup.Confidence`, `EventFiredSignal.Confidence`, `EventRiskTrigger.Confidence` | `ConfidenceLow`, `ConfidenceMedium`, `ConfidenceHigh` |
+| `CheckResult` | `EventSignalGroup.Result` | `CheckResultFound`, `CheckResultNotFound`, `CheckResultNotChecked` |
+| `CheckReason` | `EventSignalGroup.Reason`, which the server may add to, so keep a default branch | `CheckReasonNoHistory`, `CheckReasonLearning`, `CheckReasonNotInReport`, `CheckReasonNotSupported` |
 | `AttestationState` | `Attestation.State` | `AttestationStateAttested`, `AttestationStateNotAttested`, `AttestationStateFailed` |
 | `AttestationStatus` | `Attestation.Status` | `AttestationStatusVerified`, `AttestationStatusIndeterminate`, `AttestationStatusInvalid`, `AttestationStatusAbsent`, `AttestationStatusUnconfigured` |
 | `AttestSkippedReason` | `Attestation.AttestSkipped` | `AttestSkippedNotOffered`, `AttestSkippedUnsupported`, `AttestSkippedChallengeUnavailable`, `AttestSkippedKeyError`, `AttestSkippedTimeout`, `AttestSkippedBackoff`, `AttestSkippedInstallUnavailable` |
-| `EventState` | `Event.State` | `EventStatePending`, `EventStateEnriched`, `EventStateUnavailable` |
-| `AnonymityNetwork` | `Event.AnonymityNetwork` | `AnonymityNetworkTor`, `AnonymityNetworkRelay`, `AnonymityNetworkVPN`, `AnonymityNetworkProxy`, `AnonymityNetworkHosting` |
-| Untyped constants | `Event.Agent`, which names apps, crawlers, AI agents and tools too, so keep a default branch | `BrowserBrave`, `BrowserChrome`, `BrowserDuckDuckGo`, `BrowserEdge`, `BrowserFirefox`, `BrowserOpera`, `BrowserSafari`, `BrowserSamsungInternet`, `BrowserTor`, `BrowserVivaldi`, `BrowserYandex` |
-| `OperatingSystem` | `Event.OS` | `OSAndroid`, `OSChromeOS`, `OSIOS`, `OSLinux`, `OSMacOS`, `OSWindows` |
-| `DeviceKind` | `Event.DeviceKind` | `DeviceKindDesktop`, `DeviceKindMobile`, `DeviceKindTablet`, `DeviceKindServer` |
-| `SDKPlatform` | `Event.SDKPlatform`, `EventDocumentSDK.Platform` | `SDKPlatformWeb`, `SDKPlatformIOS`, `SDKPlatformAndroid`, `SDKPlatformReactNativeIOS`, `SDKPlatformReactNativeAndroid`, `SDKPlatformFlutterIOS`, `SDKPlatformFlutterAndroid`, `SDKPlatformLynxIOS`, `SDKPlatformLynxAndroid` |
-| `VisitorKind` | `Event.VisitorKind`, `EventListParams.Kind` | `VisitorKindHuman`, `VisitorKindAIBot`, `VisitorKindAutomation`, `VisitorKindSearchCrawler` |
-| `AIAgentID` | `AIAgent.ID`, `EventListParams.AIAgent` | `AIAgentIDGPTBot`, `AIAgentIDOAISearchBot`, `AIAgentIDChatGPTUser`, `AIAgentIDChatGPTAgent`, `AIAgentIDClaudeAgent`, `AIAgentIDClaudeUser`, `AIAgentIDClaudeSearchBot`, `AIAgentIDClaudeBot`, `AIAgentIDClaudeWeb`, `AIAgentIDAnthropicAI`, `AIAgentIDGoogleAgent`, `AIAgentIDGoogleNotebookLM`, `AIAgentIDGeminiDeepResearch`, `AIAgentIDGoogleCloudVertexBot`, `AIAgentIDPerplexityUser`, `AIAgentIDPerplexityBot`, `AIAgentIDMetaExternalFetcher`, `AIAgentIDMetaExternalAgent`, `AIAgentIDMetaWebIndexer`, `AIAgentIDAmznUser`, `AIAgentIDAmznSearchBot`, `AIAgentIDAmazonbot`, `AIAgentIDMistralAIUser`, `AIAgentIDDuckAssistBot`, `AIAgentIDBytespider`, `AIAgentIDCCBot`, `AIAgentIDYouBot`, `AIAgentIDDiffbot`, `AIAgentIDCohereAI`, `AIAgentIDTimpibot`, `AIAgentIDOmgili`, `AIAgentIDImagesiftBot`, `AIAgentIDAI2Bot`, `AIAgentIDBrowserbase`, `AIAgentIDAnchorBrowser` |
-| `AIProvider` | `AIAgent.Provider`, `EventListParams.AIProvider` | `AIProviderOpenAI`, `AIProviderAnthropic`, `AIProviderGoogle`, `AIProviderPerplexity`, `AIProviderMeta`, `AIProviderAmazon`, `AIProviderMistralAI`, `AIProviderDuckDuckGo`, `AIProviderByteDance`, `AIProviderCommonCrawl`, `AIProviderYouCom`, `AIProviderDiffbot`, `AIProviderCohere`, `AIProviderTimpi`, `AIProviderWebzIO`, `AIProviderImageSift`, `AIProviderAllenInstituteForAI`, `AIProviderBrowserbase`, `AIProviderAnchorBrowser` |
-| `AIPurpose` | `AIAgent.Purpose`, `EventListParams.AIPurpose` | `AIPurposeTraining`, `AIPurposeSearch`, `AIPurposeUserFetch`, `AIPurposeAgent` |
-| `AIRuntime` | `AIAgent.Runtime` | `AIRuntimeProviderCloud`, `AIRuntimeHostedBrowser`, `AIRuntimeUserDevice` |
-| `AIVerificationMethod` | `AIVerification.Method` | `AIVerificationSignature`, `AIVerificationIPList`, `AIVerificationReverseDNS`, `AIVerificationNone` |
-| `AIVerificationResult` | `AIVerification.Result` | `AIVerificationPass`, `AIVerificationFail`, `AIVerificationNotAttempted` |
-| `Environment` | `Event.Environment` | `EnvironmentProduction`, `EnvironmentStaging`, `EnvironmentDevelopment` |
-| `RiskPlatform` | `Event.Platform`, `EventRiskReport.Platform` | `RiskPlatformWeb`, `RiskPlatformIOS`, `RiskPlatformAndroid` |
+| `EventState` | `EventObject.State` | `EventStateEnriched`, `EventStateUnavailable`, and `EventStatePending`, which a read answers as `ErrEventPending` |
+| `StateReason` | `EventObject.StateReason`, which the server may add to, so keep a default branch | `StateReasonNoIPDatabase`, `StateReasonClientAddressUnusable`, `StateReasonIPDatabaseNotLoaded`, `StateReasonIPDatabaseRecordUnreadable`, `StateReasonNoEnricherConfigured`, `StateReasonUnknown` |
+| `AnonymityNetwork` | `EventNetwork.Anonymity` | `AnonymityNetworkTor`, `AnonymityNetworkRelay`, `AnonymityNetworkVPN`, `AnonymityNetworkProxy`, `AnonymityNetworkHosting`, `AnonymityNetworkNone` |
+| Untyped constants | `EventDeviceAgent.Name`, which names apps, crawlers, AI agents and tools too, so keep a default branch | `BrowserBrave`, `BrowserChrome`, `BrowserDuckDuckGo`, `BrowserEdge`, `BrowserFirefox`, `BrowserOpera`, `BrowserSafari`, `BrowserSamsungInternet`, `BrowserTor`, `BrowserVivaldi`, `BrowserYandex` |
+| `OperatingSystem` | `EventDevice.OS` | `OSAndroid`, `OSChromeOS`, `OSIOS`, `OSLinux`, `OSMacOS`, `OSWindows` |
+| `DeviceKind` | `EventDevice.Kind` | `DeviceKindDesktop`, `DeviceKindMobile`, `DeviceKindTablet`, `DeviceKindServer` |
+| `SDKPlatform` | `EventSDK.Platform`, `EventDocumentSDK.Platform` | `SDKPlatformWeb`, `SDKPlatformIOS`, `SDKPlatformAndroid`, `SDKPlatformReactNativeIOS`, `SDKPlatformReactNativeAndroid`, `SDKPlatformFlutterIOS`, `SDKPlatformFlutterAndroid`, `SDKPlatformLynxIOS`, `SDKPlatformLynxAndroid` |
+| `VisitorKind` | `EventVisitor.Kind`, `EventListParams.Kind` | `VisitorKindHuman`, `VisitorKindAIBot`, `VisitorKindAutomation`, `VisitorKindSearchCrawler` |
+| `AIAgentID` | `EventAI.ID`, `AIAgent.ID`, `EventListParams.AIAgent` | `AIAgentIDGPTBot`, `AIAgentIDOAISearchBot`, `AIAgentIDChatGPTUser`, `AIAgentIDChatGPTAgent`, `AIAgentIDClaudeAgent`, `AIAgentIDClaudeUser`, `AIAgentIDClaudeSearchBot`, `AIAgentIDClaudeBot`, `AIAgentIDClaudeWeb`, `AIAgentIDAnthropicAI`, `AIAgentIDGoogleAgent`, `AIAgentIDGoogleNotebookLM`, `AIAgentIDGeminiDeepResearch`, `AIAgentIDGoogleCloudVertexBot`, `AIAgentIDPerplexityUser`, `AIAgentIDPerplexityBot`, `AIAgentIDMetaExternalFetcher`, `AIAgentIDMetaExternalAgent`, `AIAgentIDMetaWebIndexer`, `AIAgentIDAmznUser`, `AIAgentIDAmznSearchBot`, `AIAgentIDAmazonbot`, `AIAgentIDMistralAIUser`, `AIAgentIDDuckAssistBot`, `AIAgentIDBytespider`, `AIAgentIDCCBot`, `AIAgentIDYouBot`, `AIAgentIDDiffbot`, `AIAgentIDCohereAI`, `AIAgentIDTimpibot`, `AIAgentIDOmgili`, `AIAgentIDImagesiftBot`, `AIAgentIDAI2Bot`, `AIAgentIDBrowserbase`, `AIAgentIDAnchorBrowser` |
+| `AIProvider` | `EventAI.Provider`, `AIAgent.Provider`, `EventListParams.AIProvider` | `AIProviderOpenAI`, `AIProviderAnthropic`, `AIProviderGoogle`, `AIProviderPerplexity`, `AIProviderMeta`, `AIProviderAmazon`, `AIProviderMistralAI`, `AIProviderDuckDuckGo`, `AIProviderByteDance`, `AIProviderCommonCrawl`, `AIProviderYouCom`, `AIProviderDiffbot`, `AIProviderCohere`, `AIProviderTimpi`, `AIProviderWebzIO`, `AIProviderImageSift`, `AIProviderAllenInstituteForAI`, `AIProviderBrowserbase`, `AIProviderAnchorBrowser` |
+| `AIPurpose` | `EventAI.Purpose`, `AIAgent.Purpose`, `EventListParams.AIPurpose` | `AIPurposeTraining`, `AIPurposeSearch`, `AIPurposeUserFetch`, `AIPurposeAgent` |
+| `AIRuntime` | `EventAI.Runtime`, `AIAgent.Runtime` | `AIRuntimeProviderCloud`, `AIRuntimeHostedBrowser`, `AIRuntimeUserDevice` |
+| `AIVerificationMethod` | `EventAIVerification.Method`, `AIVerification.Method` | `AIVerificationSignature`, `AIVerificationIPList`, `AIVerificationReverseDNS`, `AIVerificationNone` |
+| `AIVerificationResult` | `EventAIVerification.Result`, `AIVerification.Result` | `AIVerificationPass`, `AIVerificationFail`, `AIVerificationNotAttempted` |
+| `Environment` | `EventObject.Environment` | `EnvironmentProduction`, `EnvironmentStaging`, `EnvironmentDevelopment` |
+| `RiskPlatform` | `EventDevice.Platform`, `EventRiskReport.Platform` | `RiskPlatformWeb`, `RiskPlatformIOS`, `RiskPlatformAndroid` |
 | `RiskSource` | `EventRiskReport.Source` | `RiskSourceKey`, `RiskSourceOrganization`, `RiskSourceDefault` |
-| `RefusalReason` | `reason` in the data of an `identification.refused` webhook | `RefusalExpiredKey`, `RefusalRevokedKey`, `RefusalOriginNotAllowed`, `RefusalSecretKeyInApp`, `RefusalAppNotConfigured`, `RefusalAppNotAllowed`, `RefusalOrganizationSuspended`, `RefusalBillingBlocked`, `RefusalNoCredit`, `RefusalRateLimited` |
-| `RateLimitScope` | `APIError.RateLimitScope`, and `scope` in the data of an `identification.refused` webhook | `RateLimitScopeKey`, `RateLimitScopeOrganization`, `RateLimitScopeOrganizationNonproduction`, `RateLimitScopeOrganizationReserve`, `RateLimitScopeProjectShare`, `RateLimitScopeAddress`, `RateLimitScopeDaily` |
+| `RefusalReason` | `Refusal.Reason` | `RefusalExpiredKey`, `RefusalRevokedKey`, `RefusalOriginNotAllowed`, `RefusalSecretKeyInApp`, `RefusalAppNotConfigured`, `RefusalAppNotAllowed`, `RefusalOrganizationSuspended`, `RefusalBillingBlocked`, `RefusalNoCredit`, `RefusalRateLimited` |
+| `RateLimitScope` | `APIError.RateLimitScope`, `Refusal.Scope` | `RateLimitScopeKey`, `RateLimitScopeOrganization`, `RateLimitScopeOrganizationNonproduction`, `RateLimitScopeOrganizationReserve`, `RateLimitScopeProjectShare`, `RateLimitScopeAddress`, `RateLimitScopeDaily` |
 | `BillingStatus` | `previous_status` and `current_status` in the data of a `billing.status_changed` webhook | `BillingStatusFree`, `BillingStatusActive`, `BillingStatusPastDue`, `BillingStatusBlocked` |
 | `VerifyReason` | `VerifyResult.Reason` | `VerifyReasonOK` (`""`), `VerifyNotFound`, `VerifyTooOld`, `VerifyTagMismatch`, `VerifyUnidentifiable`, `VerifyUnscored`, `VerifyAlreadyConsumed` |
 | `WebhookEventType` | `WebhookEvent.Type` | `WebhookIdentificationCompleted`, `WebhookIdentificationRefused`, `WebhookVisitorSuspect`, `WebhookBillingStatusChanged`, `WebhookUsageDailySettled`, `WebhookTest` |
 | `WebhookEnvironment` | `WebhookEvent.Environment` | `WebhookEnvironmentLive`, `WebhookEnvironmentTest` |
 
-A value the server adds after this release still decodes, as a value no constant names. A `string` variable needs a conversion to compare, such as `fingerly.Signal(name)`.
+A value the server adds after this release still decodes, as a value no constant names. A nullable field is a pointer to the named type, so compare through it, such as `*event.Network.Anonymity == fingerly.AnonymityNetworkNone`. A `string` variable needs a conversion to compare, such as `fingerly.Signal(name)`.
 
-A native `Attestation` also carries `AttestSkipped` (the app's reason for sending no proof) and `Downgrade` (the report named an install an attested device owns).
-
-`Event.VisitorKind` says what sort of client made the request. When it is `VisitorKindAIBot`, `Event.AI` (`*AIAgent`) names the agent: `ID` and `Provider` (fixed identifiers, such as `AIAgentIDChatGPTUser` and `AIProviderOpenAI`), `Name` and `ProviderName` (display text, such as `ChatGPT-User` and `OpenAI`), `Purpose`, `Runtime`, `Declared`, and `Verification` with `Method` and `Result`. On every other event `AI` is nil. Code compares `ID` and `Provider` against the constants, never `Name` or `ProviderName`, which can change. `ID` and `Provider` are set exactly when `Declared` is true, and empty otherwise. `ID` names a claim, not a verified identity, so a decision to let an agent in also checks that `Verification.Result` is `AIVerificationPass`. `Verification.Result` is `AIVerificationPass` (confirmed to come from the operator it names), `AIVerificationFail` (the name is borrowed: the request did not come from that operator) or `AIVerificationNotAttempted` with method `AIVerificationNone` (it could not be confirmed; the name is only the client's claim). `Verification.Method` names which check confirmed it, such as `AIVerificationSignature` or `AIVerificationIPList`. Only clients that run the browser SDK produce events, so a crawler that does not run JavaScript never appears; [AI crawlers your server served](#ai-crawlers-your-server-served) covers those. `EventListParams` narrows a listing by `Kind`, `AIAgent` (an `AIAgentID`), `AIProvider` (an `AIProvider` identifier, not a name such as `OpenAI`) and `AIPurpose`, next to `Visitor` and `Level`; an identifier the server does not know is answered `422`:
+`EventVisitor.Kind` says what sort of client made the request. When it is `VisitorKindAIBot`, `EventVisitor.AI` (`*EventAI`) names the agent: `ID` and `Provider` (fixed identifiers, such as `AIAgentIDChatGPTUser` and `AIProviderOpenAI`), `Name` and `ProviderName` (display text, such as `ChatGPT-User` and `OpenAI`), `Purpose`, `Runtime`, `Declared`, and `Verification` with `Method` and `Result`. On every other event `AI` is nil. Code compares `ID` and `Provider` against the constants, never `Name` or `ProviderName`, which can change. `ID` and `Provider` are set exactly when `Declared` is true, and nil otherwise. `ID` names a claim, not a verified identity, so a decision to let an agent in also checks that `Verification.Result` is `AIVerificationPass`. `Verification.Result` is `AIVerificationPass` (confirmed to come from the operator it names), `AIVerificationFail` (the name is borrowed: the request did not come from that operator) or `AIVerificationNotAttempted` with method `AIVerificationNone` (it could not be confirmed; the name is only the client's claim). `Verification.Method` names which check confirmed it, such as `AIVerificationSignature` or `AIVerificationIPList`. Only clients that run the browser SDK produce events, so a crawler that does not run JavaScript never appears; [AI crawlers your server served](#ai-crawlers-your-server-served) covers those. `EventListParams` narrows a listing by `Kind`, `AIAgent` (an `AIAgentID`), `AIProvider` (an `AIProvider` identifier, not a name such as `OpenAI`) and `AIPurpose`, next to `Visitor` and `Level`; an identifier the server does not know is answered `422`:
 
 ```go
 page, err := client.Events.List(ctx, &fingerly.EventListParams{
@@ -226,7 +288,7 @@ if err != nil {
 	return err
 }
 for _, event := range page.Rows {
-	if ai := event.AI; ai != nil && ai.ID == fingerly.AIAgentIDChatGPTAgent &&
+	if ai := event.Visitor.AI; ai != nil && ai.ID != nil && *ai.ID == fingerly.AIAgentIDChatGPTAgent &&
 		ai.Verification.Result == fingerly.AIVerificationPass {
 		// The agent, verified.
 		log.Printf("%s at %s", ai.Name, event.OccurredAt)
@@ -240,18 +302,16 @@ Verify the event with a server-only key, then apply your own policy to the serve
 
 `client.Events.Verify` reads the event and runs these checks in order, stopping at the first that fails, whose `VerifyReason` it reports:
 
-1. `VerifyNotFound` (`"not_found"`): the event does not exist. `VerifyResult.Event` is nil only for this reason.
+1. `VerifyNotFound` (`"not_found"`): the event does not exist. `VerifyResult.Event` and `VerifyResult.Read` are nil only for this reason.
 2. `VerifyTooOld` (`"too_old"`): it occurred more than `MaxAgeSeconds` ago (300 by default, `DefaultVerifyMaxAge`), or its `occurred_at` is missing or unreadable.
-3. `VerifyTagMismatch` (`"tag_mismatch"`): `Tag` was given and the event's tag is not exactly that. A nil `Tag` skips this check; an empty one is refused.
-4. `VerifyUnidentifiable` (`"unidentifiable"`): the event has no `VisitorID`.
-5. `VerifyUnscored` (`"unscored"`): the event has no suspect score.
+3. `VerifyTagMismatch` (`"tag_mismatch"`): `Tag` was given and the event's tag is not exactly that, or the event has none. A nil `Tag` skips this check; an empty one is refused.
+4. `VerifyUnidentifiable` (`"unidentifiable"`): `Visitor.Identifiable` is false.
+5. `VerifyUnscored` (`"unscored"`): `Risk` is nil.
 6. `VerifyAlreadyConsumed` (`"already_consumed"`): every check above passed, but the event was already consumed.
 
 Only when every other check passes does `Verify` consume the event, last, so one event backs one decision and a replayed request id fails. Set `SkipConsume: true` to check without consuming. When everything passes, `OK` is true and `Reason` is `VerifyReasonOK` (`""`). A negative `MaxAgeSeconds` or an empty `Tag` returns `ErrInvalidVerifyOptions` before any request.
 
-A failed check is a result, not an error. Every other failure is returned unchanged as the error, including `ErrEventPending`, which is not a verdict. `Verify` never looks at the score's value, the level or the triggers: that policy stays with you.
-
-`Event.ProjectID` is the Fingerly project the event belongs to, on both `Events.Get` and every row of `Events.List`. It is empty when an older server does not send it.
+A failed check is a result, not an error. Every other failure is returned unchanged as the error, including `ErrEventPending`, which is not a verdict. `Verify` never looks at the score's value, the level or the signals: that policy stays with you. `VerifyResult.Event` is the event object it read, and `VerifyResult.Read` the whole answer, with `HasDocument` and the document.
 
 <details>
 <summary>Complete verification server</summary>
@@ -297,20 +357,18 @@ func checkout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The event is recent, tagged, identified, scored and now consumed. The
-	// score policy is yours: result.Event.SuspectLevel, Score(), triggers and
-	// ParseDocument().
+	// score policy is yours: result.Event.Risk, Signals and
+	// result.Read.ParseDocument().
 	event := result.Event
-	if event.SuspectLevel == fingerly.SuspectLevelHigh {
+	if event.Risk.Level == fingerly.SuspectLevelHigh {
 		http.Error(w, "checkout refused", http.StatusForbidden)
 		return
 	}
-	for _, trigger := range event.Triggers {
-		if trigger.Group == fingerly.SignalAttestationFailed {
-			http.Error(w, "attestation failed", http.StatusForbidden)
-			return
-		}
+	if g := event.Signals.Get(fingerly.SignalAttestationFailed); g != nil && g.Result == fingerly.CheckResultFound {
+		http.Error(w, "attestation failed", http.StatusForbidden)
+		return
 	}
-	if doc, err := event.ParseDocument(); err == nil && doc != nil && doc.Attestation != nil &&
+	if doc, err := result.Read.ParseDocument(); err == nil && doc != nil && doc.Attestation != nil &&
 		doc.Attestation.State == fingerly.AttestationStateFailed {
 		http.Error(w, "attestation failed", http.StatusForbidden)
 		return
@@ -369,11 +427,36 @@ A retry must be the same request: while a token is kept after an answer that was
 
 ## Verify webhooks
 
-The example under [Getting started](#getting-started) calls `fingerly.VerifyWebhook`.
-
 Verify the exact raw bytes before decoding them. Signatures cover the timestamp and body. The default replay tolerance is five minutes; persist processed `WebhookEvent.ID` values to deduplicate deliveries. During signing-secret rotation, any matching signature among the first 32 in the comma-separated header is accepted. Malformed or missing input is a false result, never a panic.
 
-`WebhookEvent` decodes the envelope every delivery shares and leaves `Data` raw, so a new event type needs no SDK upgrade. Switch on `Type` with the `WebhookEventType` constants, such as `fingerly.WebhookIdentificationCompleted`. The `identification.completed` and `visitor.suspect` payloads carry `data.project_id`, the project the event belongs to; `identification.refused` carries it only when the refused request named a known key.
+`fingerly.ParseWebhook(body)` then decodes the delivery into a `*WebhookEvent`: the envelope (`ID`, `Type`, `Version`, `OrganizationID`, `Environment`, `CreatedAt`) and its data. `Data` always holds the payload as it arrived. For `identification.completed` and `visitor.suspect`, `Event` is the event object, the same one `Events.Get` answers; for `identification.refused`, `Refusal` carries `RequestID`, `SDKKeyID`, `ProjectID` (nil when the request named no key that exists), `Reason`, `Status`, `RetryAfterSeconds`, `Scope` and `Suppressed`. Any other type leaves both nil, so a new type needs no SDK upgrade: decode `Data` into the shape it documents. An event whose level is `high` is sent as both `identification.completed` and `visitor.suspect` with the same data, so subscribe to one of the two.
+
+```go
+http.HandleFunc("POST /webhooks/fingerly", func(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	if !fingerly.VerifyWebhook(os.Getenv("FINGERLY_WEBHOOK_SECRET"), body,
+		r.Header.Get("X-Fingerly-Timestamp"), r.Header.Get("X-Fingerly-Signature")) {
+		http.Error(w, "invalid signature", http.StatusBadRequest)
+		return
+	}
+	delivery, err := fingerly.ParseWebhook(body)
+	if err != nil {
+		http.Error(w, "unreadable delivery", http.StatusBadRequest)
+		return
+	}
+	switch delivery.Type {
+	case fingerly.WebhookVisitorSuspect:
+		if g := delivery.Event.Signals.Get(fingerly.SignalTor); g != nil && g.Result == fingerly.CheckResultFound {
+			// Review the visitor.
+		}
+	case fingerly.WebhookIdentificationRefused:
+		if delivery.Refusal.Reason == fingerly.RefusalRateLimited {
+			// Look at the traffic of delivery.Refusal.SDKKeyID.
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+})
+```
 
 ## First-party proxy
 
@@ -455,7 +538,7 @@ Every forwarded request goes with its raw body bytes untouched (never JSON re-en
 | Any other upstream failure: refused, reset, DNS, a truncated or malformed answer, an answer over 4 MiB | `502` |
 | `ClientIP` returns no valid address | `500` with "The client IP callback returned no valid address" |
 
-The caller must present a public key from the same environment as the proxy key, or the request gets `401`. Incoming headers follow the sanitize-and-restore sequence: all incoming `X-Fingerly-*`, `Cookie` and `Authorization` headers are stripped, restoring `X-Fingerly-SDK-Platform` only if it matched an exact lowercase native or bridge platform (`ios`, `android`, `react-native`, `react-native-ios`, `react-native-android`, `flutter`, `flutter-ios`, `flutter-android`, `lynx-ios`, `lynx-android`, `capacitor`, `kotlin-multiplatform`). A request carries one channel upstream: with an `Origin` it goes as a browser request (`X-Fingerly-Origin`) and the platform header is not forwarded; without one, the validated platform is. When both `Origin` and a validated `X-Fingerly-SDK-Platform` are absent, the proxy rejects locally with `400` (`missing_origin`), and it never synthesizes `X-Fingerly-Origin` from `Host`, `Referer` or the request URL. Bodies over 1 MiB get `413`. Alongside verified proxy metadata (`X-Fingerly-Host` included), only `Content-Type`, `X-Api-Key`, `User-Agent`, `Idempotency-Key`, `Sec-Fetch-*`, `Sec-CH-UA-*`, `Signature`, `Signature-Input` and `Signature-Agent` (each dropped when over 4096 bytes) are forwarded. The proxy reports itself upstream as `go/0.9.0`, which the dashboard shows per proxy.
+The caller must present a public key from the same environment as the proxy key, or the request gets `401`. Incoming headers follow the sanitize-and-restore sequence: all incoming `X-Fingerly-*`, `Cookie` and `Authorization` headers are stripped, restoring `X-Fingerly-SDK-Platform` only if it matched an exact lowercase native or bridge platform (`ios`, `android`, `react-native`, `react-native-ios`, `react-native-android`, `flutter`, `flutter-ios`, `flutter-android`, `lynx-ios`, `lynx-android`, `capacitor`, `kotlin-multiplatform`). A request carries one channel upstream: with an `Origin` it goes as a browser request (`X-Fingerly-Origin`) and the platform header is not forwarded; without one, the validated platform is. When both `Origin` and a validated `X-Fingerly-SDK-Platform` are absent, the proxy rejects locally with `400` (`missing_origin`), and it never synthesizes `X-Fingerly-Origin` from `Host`, `Referer` or the request URL. Bodies over 1 MiB get `413`. Alongside verified proxy metadata (`X-Fingerly-Host` included), only `Content-Type`, `X-Api-Key`, `User-Agent`, `Idempotency-Key`, `Sec-Fetch-*`, `Sec-CH-UA-*`, `Signature`, `Signature-Input` and `Signature-Agent` (each dropped when over 4096 bytes) are forwarded. The proxy reports itself upstream as `go/1.0.0`, which the dashboard shows per proxy.
 
 One deadline, `Timeout` (5 seconds by default), covers the whole upstream exchange, body included, so a trickling answer cannot stretch it. When it passes the browser gets `504`; any other upstream failure (refused, reset, DNS, a truncated or malformed answer, an answer over 4 MiB) gets `502`. Both carry a short `text/plain` body and `Cache-Control: no-store`. The answer is read in full before anything is written, so a broken upstream never reaches the browser as a `200`. A visitor who disconnects cancels the upstream call, except under fiber, whose adaptor has no disconnect signal, so the call runs to `Timeout`.
 
@@ -559,7 +642,7 @@ The vendored synthetic contract snapshot makes tests independent of sibling repo
 <details>
 <summary>Source structure</summary>
 
-`fingerly.go` holds the `Client` and its options. `transport.go` performs authenticated requests and maps failures to `*APIError`. `events.go` owns the event reads and the list filters; `models.go` owns the types they decode into. `verify.go` verifies and consumes an event for a backend decision. `device_check.go` reads and writes an event's DeviceCheck bits. `webhooks.go` verifies signatures. `proxy.go` is the same-origin handler. `config.go` validates every caller-supplied option: keys, origins, API versions and durations, all before any network access. `errors.go` holds the error type and its sentinels.
+`fingerly.go` holds the `Client` and its options. `transport.go` performs authenticated requests and maps failures to `*APIError`. `events.go` owns the event reads and the list filters; `event.go` and `signals.go` own the event object they decode into, `decode.go` the rule that every key is present, and `models.go` the archived document. `verify.go` verifies and consumes an event for a backend decision. `device_check.go` reads and writes an event's DeviceCheck bits. `webhooks.go` verifies signatures and parses deliveries. `proxy.go` is the same-origin handler. `config.go` validates every caller-supplied option: keys, origins, API versions and durations, all before any network access. `errors.go` holds the error type and its sentinels.
 
 </details>
 

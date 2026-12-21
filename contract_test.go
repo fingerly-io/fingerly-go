@@ -1,6 +1,7 @@
 package fingerly
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,7 +10,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -82,45 +85,204 @@ func TestContractSnapshotMatchesItsManifest(t *testing.T) {
 	}
 }
 
-func TestReadsEveryEventFixture(t *testing.T) {
-	for _, fixture := range loadFixtures(t).Responses {
-		if fixture.Schema != "SDKEventOut" {
-			continue
-		}
+// Every response fixture of the contract is read here, by its schema: a
+// fixture with a schema this test does not know fails it, so a new shape
+// cannot go unread.
+func TestReadsEveryResponseFixture(t *testing.T) {
+	fixtures := loadFixtures(t).Responses
+	if len(fixtures) == 0 {
+		t.Fatal("the contract has no response fixtures")
+	}
+	for _, fixture := range fixtures {
 		t.Run(fixture.Name, func(t *testing.T) {
-			rec := newRecorder(t, respondRaw(fixture.Status, fixture.Body))
-			event, err := testClient(rec).Events.Get(context.Background(), "id")
-			if err != nil {
-				t.Fatalf("Get: %v", err)
-			}
-
-			var want map[string]any
-			if err := json.Unmarshal(fixture.Body, &want); err != nil {
-				t.Fatalf("decode fixture: %v", err)
-			}
-			if event.RequestID != want["request_id"] {
-				t.Errorf("request id is %q", event.RequestID)
-			}
-			if event.VisitorID != want["visitor_id"] {
-				t.Errorf("visitor id is %q", event.VisitorID)
-			}
-			if wantProject, _ := want["project_id"].(string); event.ProjectID != wantProject {
-				t.Errorf("project id is %q, want %q", event.ProjectID, wantProject)
-			}
-			// A fixture without a score must not decode as zero.
-			score, scored := event.Score()
-			if raw, present := want["suspect_score"]; !present || raw == nil {
-				if scored {
-					t.Errorf("an unscored fixture decoded as %d", score)
+			switch fixture.Schema {
+			case "EventReadOut":
+				rec := newRecorder(t, respondRaw(fixture.Status, fixture.Body))
+				read, err := testClient(rec).Events.Get(context.Background(), "id")
+				if err != nil {
+					t.Fatalf("Get: %v", err)
 				}
-			} else if !scored || float64(score) != raw.(float64) {
-				t.Errorf("score is %d, want %v", score, raw)
-			}
-			if event.OccurredAt.IsZero() {
-				t.Error("occurred_at did not decode")
+				sameJSON(t, read, fixture.Body)
+				if !bytes.Equal(read.Raw, fixture.Body) {
+					t.Error("Raw is not the body as it arrived")
+				}
+			case "EventListOut":
+				rec := newRecorder(t, respondRaw(fixture.Status, fixture.Body))
+				list, err := testClient(rec).Events.List(context.Background(), nil)
+				if err != nil {
+					t.Fatalf("List: %v", err)
+				}
+				if list.Rows == nil {
+					t.Error("rows decoded as nil")
+				}
+				sameJSON(t, list, fixture.Body)
+			case "EventObject":
+				var event EventObject
+				if err := json.Unmarshal(fixture.Body, &event); err != nil {
+					t.Fatalf("decode: %v", err)
+				}
+				want := map[string]any{}
+				if err := json.Unmarshal(fixture.Body, &want); err != nil {
+					t.Fatal(err)
+				}
+				delete(want, "future_key") // kept in Raw, checked below
+				sameJSON(t, event, want)
+			case "WebhookEnvelope":
+				delivery, err := ParseWebhook(fixture.Body)
+				if err != nil {
+					t.Fatalf("ParseWebhook: %v", err)
+				}
+				var envelope struct {
+					Data json.RawMessage `json:"data"`
+				}
+				if err := json.Unmarshal(fixture.Body, &envelope); err != nil {
+					t.Fatal(err)
+				}
+				switch delivery.Type {
+				case WebhookIdentificationCompleted, WebhookVisitorSuspect:
+					if delivery.Event == nil || delivery.Refusal != nil {
+						t.Fatalf("event %v refusal %v", delivery.Event, delivery.Refusal)
+					}
+					sameJSON(t, delivery.Event, envelope.Data)
+				case WebhookIdentificationRefused:
+					if delivery.Refusal == nil || delivery.Event != nil {
+						t.Fatalf("event %v refusal %v", delivery.Event, delivery.Refusal)
+					}
+					sameJSON(t, delivery.Refusal, envelope.Data)
+				default:
+					t.Fatalf("type %q", delivery.Type)
+				}
+				if !bytes.Equal(delivery.Data, envelope.Data) {
+					t.Error("Data is not the payload as it arrived")
+				}
+			case "IdentifyBackendOut":
+				// What a secret key reads from /identify: the event object,
+				// or null on a replay of a record that holds none.
+				var answer struct {
+					RequestID string       `json:"request_id"`
+					Event     *EventObject `json:"event"`
+				}
+				if err := json.Unmarshal(fixture.Body, &answer); err != nil {
+					t.Fatalf("decode: %v", err)
+				}
+				if answer.Event != nil && answer.Event.RequestID != answer.RequestID {
+					t.Errorf("event %q in answer %q", answer.Event.RequestID, answer.RequestID)
+				}
+				if (answer.Event == nil) != strings.HasSuffix(fixture.Name, "_replay") {
+					t.Errorf("event is %v", answer.Event)
+				}
+			case "IdentifyOut", "IdentifyLegacyFlat":
+				// The client contract, which the browser and mobile SDKs read;
+				// a server SDK never receives it.
+				var answer map[string]any
+				if err := json.Unmarshal(fixture.Body, &answer); err != nil {
+					t.Fatalf("decode: %v", err)
+				}
+				if _, ok := answer["event"]; ok {
+					t.Error("a client answer carries the event object")
+				}
+			case "AgentSightingsOut":
+				readSightingsFixture(t, fixture.Body)
+			case "ErrorResponse":
+				// TestMapsEveryErrorFixture.
+				if fixture.Status < 400 {
+					t.Errorf("status %d", fixture.Status)
+				}
+			default:
+				t.Fatalf("schema %q is not read by this SDK", fixture.Schema)
 			}
 		})
 	}
+}
+
+// readSightingsFixture answers a sightings report with the fixture.
+func readSightingsFixture(t *testing.T, body json.RawMessage) {
+	t.Helper()
+	rec := newRecorder(t, respondRaw(http.StatusOK, body))
+	answer, err := testClient(rec).Agents.Sightings(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("Sightings: %v", err)
+	}
+	if answer.RulesVersion == "" || len(answer.Items) == 0 {
+		t.Errorf("answer is %+v", answer)
+	}
+}
+
+// sameJSON fails unless got, encoded again, is the JSON want holds. Two
+// strings that are both RFC 3339 times compare as instants, since Go writes a
+// whole second without its milliseconds.
+func sameJSON(t *testing.T, got any, want any) {
+	t.Helper()
+	encoded, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	var have, expected any
+	if err := json.Unmarshal(encoded, &have); err != nil {
+		t.Fatalf("decode encoded: %v", err)
+	}
+	raw, ok := want.(json.RawMessage)
+	if !ok {
+		if raw, err = json.Marshal(want); err != nil {
+			t.Fatalf("encode want: %v", err)
+		}
+	}
+	if err := json.Unmarshal(raw, &expected); err != nil {
+		t.Fatalf("decode want: %v", err)
+	}
+	if path, ok := sameValue("", have, expected); !ok {
+		t.Errorf("%s differs:\n got %s\nwant %s", path, encoded, raw)
+	}
+}
+
+func sameValue(path string, got, want any) (string, bool) {
+	switch w := want.(type) {
+	case map[string]any:
+		g, ok := got.(map[string]any)
+		if !ok || len(g) != len(w) {
+			return path, false
+		}
+		for key, value := range w {
+			if p, ok := sameValue(path+"."+key, g[key], value); !ok {
+				return p, false
+			}
+		}
+		return "", true
+	case []any:
+		g, ok := got.([]any)
+		if !ok || len(g) != len(w) {
+			return path, false
+		}
+		for i := range w {
+			if p, ok := sameValue(path+"."+strconv.Itoa(i), g[i], w[i]); !ok {
+				return p, false
+			}
+		}
+		return "", true
+	case string:
+		g, ok := got.(string)
+		if !ok {
+			return path, false
+		}
+		if g == w {
+			return "", true
+		}
+		gt, gerr := time.Parse(time.RFC3339Nano, g)
+		wt, werr := time.Parse(time.RFC3339Nano, w)
+		return path, gerr == nil && werr == nil && gt.Equal(wt)
+	default:
+		return path, reflect.DeepEqual(got, want)
+	}
+}
+
+// decodeFixtureEvent decodes a fixture that is an event object.
+func decodeFixtureEvent(t *testing.T, name string) EventObject {
+	t.Helper()
+	var event EventObject
+	if err := json.Unmarshal(responseFixture(t, name), &event); err != nil {
+		t.Fatalf("decode %s: %v", name, err)
+	}
+	return event
 }
 
 func responseFixture(t *testing.T, name string) json.RawMessage {
@@ -134,162 +296,153 @@ func responseFixture(t *testing.T, name string) json.RawMessage {
 	return nil
 }
 
-func TestReadsTheAIAgentFixture(t *testing.T) {
-	rec := newRecorder(t, respondRaw(http.StatusOK, responseFixture(t, "ai_agent")))
-	event, err := testClient(rec).Events.Get(context.Background(), "id")
-	if err != nil {
-		t.Fatalf("Get: %v", err)
+// Each golden event decodes its nulls where the contract puts them.
+func TestGoldenEventsKeepTheirNulls(t *testing.T) {
+	web := decodeFixtureEvent(t, "event_web")
+	if !web.Identifiable() || web.Visitor.ID == nil || *web.Visitor.ID != "X9pL2mRc7KvT4bQw8NdF" ||
+		web.Device.Platform != RiskPlatformWeb || web.Network == nil || web.Network.Anonymity == nil ||
+		*web.Network.Anonymity != AnonymityNetworkNone || web.StateReason != nil {
+		t.Errorf("event_web is %+v", web)
 	}
-	if event.VisitorKind != VisitorKindAIBot {
-		t.Errorf("visitor kind is %q", event.VisitorKind)
+	if g := web.Signals.Get(SignalBot); g == nil || g.Result != CheckResultFound || len(g.Fired) != 1 ||
+		g.Fired[0].Signal != SignalAutomation || g.Confidence == nil || *g.Confidence != ConfidenceMedium {
+		t.Errorf("bot group is %+v", g)
 	}
-	want := AIAgent{
-		ID:           AIAgentIDChatGPTUser,
-		Name:         "ChatGPT-User",
-		Provider:     AIProviderOpenAI,
-		ProviderName: "OpenAI",
-		Purpose:      AIPurposeUserFetch,
-		Runtime:      AIRuntimeProviderCloud,
-		Declared:     true,
-		Verification: AIVerification{
-			Method: AIVerificationNone,
-			Result: AIVerificationNotAttempted,
-		},
-	}
-	if event.AI == nil || *event.AI != want {
-		t.Errorf("ai is %+v, want %+v", event.AI, want)
-	}
-}
-
-func TestAnEventThatIsNotAnAIAgentHasNoAI(t *testing.T) {
-	rec := newRecorder(t, respondRaw(http.StatusOK, responseFixture(t, "event")))
-	event, err := testClient(rec).Events.Get(context.Background(), "id")
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
-	if event.AI != nil {
-		t.Errorf("ai is %+v, want nil", event.AI)
-	}
-}
-
-// An agent that did not name itself comes without id and provider; it still
-// carries its display text.
-func TestAnUndeclaredAIAgentHasNoIdentifiers(t *testing.T) {
-	var body map[string]any
-	if err := json.Unmarshal(responseFixture(t, "ai_agent"), &body); err != nil {
-		t.Fatalf("decode fixture: %v", err)
-	}
-	body["ai"] = map[string]any{
-		"name": "AI agent", "provider_name": "Unknown", "declared": false,
-		"purpose": "agent", "runtime": "user_device",
-		"verification": map[string]any{"method": "none", "result": "not_attempted"},
-	}
-	raw, err := json.Marshal(body)
-	if err != nil {
-		t.Fatalf("encode: %v", err)
-	}
-	rec := newRecorder(t, respondRaw(http.StatusOK, raw))
-	event, err := testClient(rec).Events.Get(context.Background(), "id")
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
-	want := AIAgent{
-		Name:         "AI agent",
-		ProviderName: "Unknown",
-		Purpose:      AIPurposeAgent,
-		Runtime:      AIRuntimeUserDevice,
-		Verification: AIVerification{Method: AIVerificationNone, Result: AIVerificationNotAttempted},
-	}
-	if event.AI == nil || *event.AI != want {
-		t.Fatalf("ai is %+v, want %+v", event.AI, want)
+	if g := web.Signals.Get(SignalIPBlocklist); g == nil || g.Fired == nil || len(g.Fired) != 0 {
+		t.Errorf("ip_blocklist group is %+v", g)
 	}
 
-	// Encoding it again leaves the absent identifiers out.
-	encoded, err := json.Marshal(event.AI)
-	if err != nil {
-		t.Fatalf("encode ai: %v", err)
+	unavailable := decodeFixtureEvent(t, "event_unavailable")
+	if unavailable.State != EventStateUnavailable || unavailable.StateReason == nil ||
+		*unavailable.StateReason != StateReasonIPDatabaseNotLoaded || unavailable.Scored() ||
+		unavailable.Signals != nil || unavailable.Network == nil || unavailable.Network.ASN != nil ||
+		unavailable.Network.Location != nil || unavailable.Network.Anonymity != nil {
+		t.Errorf("event_unavailable is %+v", unavailable)
 	}
-	var fields map[string]any
-	if err := json.Unmarshal(encoded, &fields); err != nil {
-		t.Fatalf("decode ai: %v", err)
-	}
-	for _, name := range []string{"id", "provider"} {
-		if _, present := fields[name]; present {
-			t.Errorf("%s is present in %s", name, encoded)
-		}
-	}
-	if fields["provider_name"] != "Unknown" {
-		t.Errorf("provider_name is missing from %s", encoded)
-	}
-}
 
-func TestAIAgentKeepsValuesANewerServerAdds(t *testing.T) {
-	var body map[string]any
-	if err := json.Unmarshal(responseFixture(t, "ai_agent"), &body); err != nil {
-		t.Fatalf("decode fixture: %v", err)
+	unscored := decodeFixtureEvent(t, "event_unscored")
+	if unscored.Scored() || unscored.Risk != nil || unscored.Signals != nil {
+		t.Errorf("event_unscored is %+v", unscored)
 	}
-	body["visitor_kind"] = "kind_from_the_future"
-	body["ai"] = map[string]any{
-		"id": "future-agent", "name": "Future-Agent", "provider": "future", "provider_name": "Future",
-		"declared": true, "purpose": "purpose_from_the_future", "runtime": "runtime_from_the_future",
-		"verification": map[string]any{"method": "method_from_the_future", "result": "result_from_the_future"},
-	}
-	raw, err := json.Marshal(body)
-	if err != nil {
-		t.Fatalf("encode: %v", err)
-	}
-	rec := newRecorder(t, respondRaw(http.StatusOK, raw))
-	event, err := testClient(rec).Events.Get(context.Background(), "id")
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
-	if event.VisitorKind != "kind_from_the_future" || event.AI == nil ||
-		event.AI.ID != "future-agent" || event.AI.Provider != "future" ||
-		event.AI.Purpose != "purpose_from_the_future" || event.AI.Runtime != "runtime_from_the_future" ||
-		event.AI.Verification.Method != "method_from_the_future" ||
-		event.AI.Verification.Result != "result_from_the_future" {
-		t.Errorf("unknown values were not kept: %+v %+v", event.VisitorKind, event.AI)
-	}
-}
 
-func TestReadsEveryPageFixture(t *testing.T) {
-	for _, fixture := range loadFixtures(t).Responses {
-		if fixture.Schema != "SDKEventsOut" {
-			continue
-		}
-		t.Run(fixture.Name, func(t *testing.T) {
-			rec := newRecorder(t, respondRaw(fixture.Status, fixture.Body))
-			page, err := testClient(rec).Events.List(context.Background(), nil)
-			if err != nil {
-				t.Fatalf("List: %v", err)
-			}
+	unidentifiable := decodeFixtureEvent(t, "event_unidentifiable")
+	visitor := unidentifiable.Visitor
+	if unidentifiable.Identifiable() || visitor.ID != nil || visitor.Confidence != 0 ||
+		visitor.FirstSeenAt != nil || visitor.LastSeenAt != nil || unidentifiable.Velocity == nil ||
+		unidentifiable.Velocity.Hours24.Events != nil || unidentifiable.Velocity.Hours24.IPEvents == nil ||
+		*unidentifiable.Velocity.Hours24.IPEvents != 310 {
+		t.Errorf("event_unidentifiable is %+v", unidentifiable)
+	}
+	wantAI := EventAI{
+		ID: ptr(AIAgentIDChatGPTUser), Name: "ChatGPT-User", Provider: ptr(AIProviderOpenAI),
+		ProviderName: "OpenAI", Purpose: AIPurposeUserFetch, Runtime: AIRuntimeProviderCloud, Declared: true,
+		Verification: EventAIVerification{Method: AIVerificationIPList, Result: AIVerificationPass},
+	}
+	if visitor.Kind != VisitorKindAIBot || !reflect.DeepEqual(visitor.AI, &wantAI) {
+		t.Errorf("ai is %+v, want %+v", visitor.AI, wantAI)
+	}
 
-			var want struct {
-				Rows     []map[string]any `json:"rows"`
-				Page     int              `json:"page"`
-				PageSize int              `json:"page_size"`
-			}
-			if err := json.Unmarshal(fixture.Body, &want); err != nil {
-				t.Fatalf("decode fixture: %v", err)
-			}
-			if page.Page != want.Page || page.PageSize != want.PageSize {
-				t.Errorf("page %d size %d, want %d and %d",
-					page.Page, page.PageSize, want.Page, want.PageSize)
-			}
-			if len(page.Rows) != len(want.Rows) {
-				t.Fatalf("decoded %d rows, want %d", len(page.Rows), len(want.Rows))
-			}
-			for i, row := range page.Rows {
-				if row.RequestID != want.Rows[i]["request_id"] {
-					t.Errorf("row %d request id is %q", i, row.RequestID)
-				}
-				if wantProject, _ := want.Rows[i]["project_id"].(string); row.ProjectID != wantProject {
-					t.Errorf("row %d project id is %q, want %q", i, row.ProjectID, wantProject)
-				}
+	if event := decodeFixtureEvent(t, "event_no_address"); event.Network != nil {
+		t.Errorf("event_no_address network is %+v", event.Network)
+	}
+	if event := decodeFixtureEvent(t, "event_no_page"); event.Page != nil {
+		t.Errorf("event_no_page page is %+v", event.Page)
+	}
+	if event := decodeFixtureEvent(t, "event_not_counted"); event.Velocity != nil {
+		t.Errorf("event_not_counted velocity is %+v", event.Velocity)
+	}
+	if event := decodeFixtureEvent(t, "event_before_threshold"); event.Risk == nil || event.Risk.Threshold != nil {
+		t.Errorf("event_before_threshold risk is %+v", event.Risk)
+	}
+
+	ios := decodeFixtureEvent(t, "event_ios")
+	if ios.Device.Platform != RiskPlatformIOS || ios.Device.OS == nil || *ios.Device.OS != OSIOS ||
+		ios.Device.Agent == nil || ios.Device.Agent.Version != nil || !ios.Visitor.IsNew ||
+		ios.Visitor.LastSeenAt != nil || ios.Visitor.FirstSeenAt == nil || ios.Risk.Score != 0 {
+		t.Errorf("event_ios is %+v", ios)
+	}
+
+	// Before checks were kept every group is null, though the event is
+	// scored; outside its platform, some are.
+	nulls := func(event EventObject) int {
+		n := 0
+		event.Signals.Each(func(_ Signal, entry *EventSignalGroup) {
+			if entry == nil {
+				n++
 			}
 		})
+		return n
+	}
+	if event := decodeFixtureEvent(t, "event_before_checks"); !event.Scored() || nulls(event) != 36 {
+		t.Errorf("event_before_checks has %d null groups", nulls(event))
+	}
+	if event := decodeFixtureEvent(t, "event_outside_platform"); nulls(event) == 0 || nulls(event) == 36 {
+		t.Errorf("event_outside_platform has %d null groups", nulls(event))
+	}
+
+	// A stored event with the old instrumentation names reads with the new.
+	android := decodeFixtureEvent(t, "event_stored_old_names")
+	group := android.Signals.InstrumentationDetected
+	if group == nil || group != android.Signals.Get(SignalInstrumentationDetected) ||
+		group.Result != CheckResultFound || group.Fired[0].Signal != SignalInstrumentation {
+		t.Errorf("instrumentation group is %+v", group)
+	}
+	if android.Device.Platform != RiskPlatformAndroid || android.SDK.Platform != SDKPlatformReactNativeAndroid {
+		t.Errorf("device %+v sdk %+v", android.Device, android.SDK)
 	}
 }
+
+// The forward_compat fixture carries a key, a group and an enum value this
+// release has no name for: the key stays in Raw, the group in Other, and the
+// value as it arrived.
+func TestReadsWhatANewerServerAdds(t *testing.T) {
+	event := decodeFixtureEvent(t, "forward_compat")
+	if event.Visitor.Kind != "future_kind" {
+		t.Errorf("kind is %q", event.Visitor.Kind)
+	}
+	if !bytes.Contains(event.Raw, []byte(`"future_key"`)) {
+		t.Error("Raw lost the unknown key")
+	}
+	future := event.Signals.Other["future_group"]
+	if future == nil || future != event.Signals.Get("future_group") || future.Result != CheckResultFound ||
+		len(future.Fired) != 1 || future.Fired[0].Signal != "future_signal" {
+		t.Errorf("future group is %+v", future)
+	}
+	var names []Signal
+	event.Signals.Each(func(group Signal, _ *EventSignalGroup) { names = append(names, group) })
+	if len(names) != 37 || names[0] != SignalTor || names[36] != "future_group" {
+		t.Errorf("Each visited %v", names)
+	}
+}
+
+// The group fields are the contract's groups, in its order: a group the
+// server adds fails here until its field is added.
+func TestSignalFieldsMatchTheContractGroups(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(contractDir, "fixtures.json"))
+	if err != nil {
+		t.Fatalf("read fixtures: %v", err)
+	}
+	var fixtures struct {
+		Groups []string `json:"groups"`
+	}
+	if err := json.Unmarshal(raw, &fixtures); err != nil {
+		t.Fatalf("decode fixtures: %v", err)
+	}
+	var fields []string
+	for _, field := range groupFields() {
+		fields = append(fields, field.key)
+	}
+	if strings.Join(fields, ",") != strings.Join(fixtures.Groups, ",") {
+		t.Errorf("EventSignals fields %v\nwant the contract groups %v", fields, fixtures.Groups)
+	}
+	var unscored *EventSignals
+	if unscored.Get(SignalVPN) != nil {
+		t.Error("Get on nil answered a group")
+	}
+	unscored.Each(func(Signal, *EventSignalGroup) { t.Error("Each on nil called fn") })
+}
+
+func ptr[T any](value T) *T { return &value }
 
 func TestMapsEveryErrorFixture(t *testing.T) {
 	for _, fixture := range loadFixtures(t).Responses {
@@ -372,69 +525,30 @@ func TestV3OpenAPIAndModels(t *testing.T) {
 		t.Error("v3 AttestEnvelope schema missing from openapi.json")
 	}
 
-	v3Signals := []Signal{
-		SignalAttestationFailed,
-		SignalAttestationDowngrade,
-		SignalDeviceInconsistent,
-		SignalReportIncomplete,
-		SignalProbeErrors,
-		SignalFetchMetadataMissing,
-		SignalWebTicketMissing,
-		SignalWebTicketInvalid,
-		SignalTampering,
-		SignalCustomRootCA,
-		SignalSecondaryUserProfile,
-	}
-	triggers := make([]map[string]any, 0, len(v3Signals))
-	for _, sig := range v3Signals {
-		triggers = append(triggers, map[string]any{
-			"signal": sig, "weight": 4, "confidence": "high",
-		})
-	}
-	rec := newRecorder(t, respondJSON(http.StatusOK, eventBody(map[string]any{
-		"visitor_id":    "",
-		"state":         "unavailable",
-		"reason":        "ip_lookup_failed",
-		"suspect_score": nil,
-		"triggers":      triggers,
-		"has_document":  true,
-		"document": map[string]any{
-			"schema":      1,
-			"request_id":  testRequestID,
-			"occurred_at": "2026-09-17T12:00:00Z",
-			"sdk":         map[string]any{"platform": "ios", "version": "0.3.0"},
-			"ip_network":  "203.0.113.0/24",
-			"attestation": map[string]any{
-				"state":              AttestationStateAttested,
-				"platform":           "ios",
-				"status":             AttestationStatusVerified,
-				"revocation_checked": false,
-				"package_bound":      true,
-				"signer_bound":       true,
-				"device_check":       "held",
-			},
+	body := eventBody(nil)
+	body["has_document"] = true
+	body["document"] = map[string]any{
+		"schema":      1,
+		"request_id":  testRequestID,
+		"occurred_at": "2026-09-17T12:00:00Z",
+		"sdk":         map[string]any{"platform": "ios", "version": "0.3.0"},
+		"ip_network":  "203.0.113.0/24",
+		"attestation": map[string]any{
+			"state":              AttestationStateAttested,
+			"platform":           "ios",
+			"status":             AttestationStatusVerified,
+			"revocation_checked": false,
+			"package_bound":      true,
+			"signer_bound":       true,
+			"device_check":       "held",
 		},
-	})))
-
-	event, err := testClient(rec).Events.Get(context.Background(), testRequestID)
+	}
+	rec := newRecorder(t, respondJSON(http.StatusOK, body))
+	read, err := testClient(rec).Events.Get(context.Background(), testRequestID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if event.VisitorID != "" || event.Identifiable() {
-		t.Errorf("unidentifiable event decoded VisitorID=%q Identifiable=%v", event.VisitorID, event.Identifiable())
-	}
-	if event.Reason != "ip_lookup_failed" {
-		t.Errorf("Reason = %q, want ip_lookup_failed", event.Reason)
-	}
-	if len(event.Triggers) != len(v3Signals) {
-		t.Fatalf("decoded %d triggers, want %d", len(event.Triggers), len(v3Signals))
-	}
-	for i, want := range v3Signals {
-		if event.Triggers[i].Signal != want {
-			t.Errorf("trigger %d signal = %q, want %q", i, event.Triggers[i].Signal, want)
-		}
-	}
-	doc, err := event.ParseDocument()
+	doc, err := read.ParseDocument()
 	if err != nil || doc == nil {
 		t.Fatalf("ParseDocument: doc=%v err=%v", doc, err)
 	}
@@ -456,29 +570,27 @@ func TestV3AntiSpoofingSignalsAndAttestationDiagnostics(t *testing.T) {
 		}
 	}
 
-	rec := newRecorder(t, respondJSON(http.StatusOK, eventBody(map[string]any{
-		"visitor_id":   "",
-		"has_document": true,
-		"document": map[string]any{
-			"schema":      1,
-			"request_id":  testRequestID,
-			"occurred_at": "2026-09-17T12:00:00Z",
-			"sdk":         map[string]any{"platform": "ios", "version": "0.3.0"},
-			"attestation": map[string]any{
-				"state":          AttestationStateNotAttested,
-				"platform":       "ios",
-				"status":         AttestationStatusAbsent,
-				"attest_skipped": "timeout",
-				"downgrade":      true,
-			},
+	body := eventBody(nil)
+	body["has_document"] = true
+	body["document"] = map[string]any{
+		"schema":      1,
+		"request_id":  testRequestID,
+		"occurred_at": "2026-09-17T12:00:00Z",
+		"sdk":         map[string]any{"platform": "ios", "version": "0.3.0"},
+		"attestation": map[string]any{
+			"state":          AttestationStateNotAttested,
+			"platform":       "ios",
+			"status":         AttestationStatusAbsent,
+			"attest_skipped": "timeout",
+			"downgrade":      true,
 		},
-	})))
-
-	event, err := testClient(rec).Events.Get(context.Background(), testRequestID)
+	}
+	rec := newRecorder(t, respondJSON(http.StatusOK, body))
+	read, err := testClient(rec).Events.Get(context.Background(), testRequestID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	doc, err := event.ParseDocument()
+	doc, err := read.ParseDocument()
 	if err != nil || doc == nil || doc.Attestation == nil {
 		t.Fatalf("ParseDocument: doc=%v err=%v", doc, err)
 	}

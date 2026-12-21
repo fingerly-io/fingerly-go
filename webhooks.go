@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"math"
 	"regexp"
 	"strconv"
@@ -30,17 +31,21 @@ var signaturePattern = regexp.MustCompile(`\Asha256=[a-f0-9]{64}\z`)
 // timestampPattern matches whole unsigned seconds, and nothing else.
 var timestampPattern = regexp.MustCompile(`\A[0-9]+\z`)
 
-// WebhookEvent is the envelope every webhook delivery shares.
+// WebhookEvent is a webhook delivery: the envelope every delivery shares, and
+// its data.
 //
-// Data holds the event-specific payload, left raw so a new event type needs no
-// SDK upgrade. Unmarshal it into the shape the event documents.
+// Data is always the payload exactly as it arrived. For the types this
+// release knows, it is also decoded: Event for WebhookIdentificationCompleted
+// and WebhookVisitorSuspect, Refusal for WebhookIdentificationRefused. Any
+// other type leaves both nil, so a new type needs no SDK upgrade: unmarshal
+// Data into the shape it documents.
 type WebhookEvent struct {
-	// ID identifies this delivery. Persist it to deduplicate: a webhook may
-	// arrive more than once.
+	// ID identifies this delivery, the same on every retry of it. Persist it
+	// to deduplicate: a webhook may arrive more than once.
 	ID string `json:"id"`
 	// Type is the event name, such as WebhookIdentificationCompleted.
 	Type WebhookEventType `json:"type"`
-	// Version is the envelope version.
+	// Version is the envelope version, 1.
 	Version int `json:"version"`
 	// OrganizationID is the organization the event belongs to.
 	OrganizationID string `json:"organization_id"`
@@ -49,8 +54,68 @@ type WebhookEvent struct {
 	Environment WebhookEnvironment `json:"environment"`
 	// CreatedAt is when Fingerly recorded the event.
 	CreatedAt time.Time `json:"created_at"`
-	// Data is the event-specific payload.
+	// Data is the event-specific payload, as it arrived.
 	Data json.RawMessage `json:"data"`
+
+	// Event is the event object an identification.completed or a
+	// visitor.suspect delivery carries, as EventsService.Get answers it. Nil
+	// for any other type.
+	Event *EventObject `json:"-"`
+	// Refusal is what an identification.refused delivery carries. Nil for any
+	// other type.
+	Refusal *Refusal `json:"-"`
+}
+
+// UnmarshalJSON decodes a delivery, failing when an envelope key is missing,
+// and decodes Data into Event or Refusal for the types this release knows.
+func (w *WebhookEvent) UnmarshalJSON(data []byte) error {
+	type fields WebhookEvent
+	var decoded fields
+	if err := decodeObject(data, &decoded, "webhook"); err != nil {
+		return err
+	}
+	*w = WebhookEvent(decoded)
+	w.Data = keep(w.Data)
+	switch w.Type {
+	case WebhookIdentificationCompleted, WebhookVisitorSuspect:
+		var event EventObject
+		if err := json.Unmarshal(w.Data, &event); err != nil {
+			return fmt.Errorf("webhook data: %w", err)
+		}
+		w.Event = &event
+	case WebhookIdentificationRefused:
+		var refusal Refusal
+		if err := json.Unmarshal(w.Data, &refusal); err != nil {
+			return fmt.Errorf("webhook data: %w", err)
+		}
+		w.Refusal = &refusal
+	}
+	return nil
+}
+
+// ParseWebhook decodes a delivery's body. Call it only after VerifyWebhook
+// accepted the same bytes:
+//
+//	if !fingerly.VerifyWebhook(secret, body, timestamp, signature) {
+//		http.Error(w, "invalid signature", http.StatusUnauthorized)
+//		return
+//	}
+//	delivery, err := fingerly.ParseWebhook(body)
+//	if err != nil { /* answer 400 */ }
+//	switch delivery.Type {
+//	case fingerly.WebhookVisitorSuspect:
+//		score, _ := delivery.Event.Score()
+//		// ...
+//	}
+//
+// A body that is not a delivery, or whose data does not decode as its type
+// documents, is an error.
+func ParseWebhook(payload []byte) (*WebhookEvent, error) {
+	var delivery WebhookEvent
+	if err := json.Unmarshal(payload, &delivery); err != nil {
+		return nil, fmt.Errorf("fingerly: decode webhook: %w", err)
+	}
+	return &delivery, nil
 }
 
 // WebhookOption configures VerifyWebhook.
@@ -84,7 +149,8 @@ func WithWebhookTime(now time.Time) WebhookOption {
 //		r.Header.Get("X-Fingerly-Signature"))
 //
 // Verification proves authenticity and freshness. It does not deduplicate, so
-// persist processed WebhookEvent.ID values as well.
+// persist processed WebhookEvent.ID values as well. ParseWebhook decodes the
+// verified bytes.
 //
 // Malformed or missing input is a false result, never a panic.
 func VerifyWebhook(secret string, payload []byte, timestamp, signature string, opts ...WebhookOption) bool {

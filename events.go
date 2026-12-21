@@ -15,7 +15,8 @@ type EventsService struct {
 	client *Client
 }
 
-// Get fetches one event by request id.
+// Get fetches one event by request id: the event object, and whether its
+// archived document can be read yet.
 //
 // An error matching ErrEventPending means the request id was accepted but the
 // event is not recorded yet; APIError.RetryAfter says when to try again. One
@@ -24,7 +25,7 @@ type EventsService struct {
 //
 // An empty request id, "." or ".." returns ErrInvalidRequestID without
 // sending anything.
-func (s *EventsService) Get(ctx context.Context, requestID string) (*Event, error) {
+func (s *EventsService) Get(ctx context.Context, requestID string) (*EventRead, error) {
 	if !validRequestID(requestID) {
 		return nil, ErrInvalidRequestID
 	}
@@ -32,12 +33,11 @@ func (s *EventsService) Get(ctx context.Context, requestID string) (*Event, erro
 	if err != nil {
 		return nil, err
 	}
-	var event Event
-	if err := json.Unmarshal(body, &event); err != nil {
+	var read EventRead
+	if err := json.Unmarshal(body, &read); err != nil {
 		return nil, fmt.Errorf("fingerly: decode event: %w", err)
 	}
-	event.Raw = body
-	return &event, nil
+	return &read, nil
 }
 
 // validRequestID reports whether a request id can name one event in a path.
@@ -56,17 +56,16 @@ func validRequestID(requestID string) bool {
 //
 // A nil params, or a zero field within it, leaves that filter unset so the
 // server applies its own default.
-func (s *EventsService) List(ctx context.Context, params *EventListParams) (*EventPage, error) {
+func (s *EventsService) List(ctx context.Context, params *EventListParams) (*EventList, error) {
 	body, err := s.client.get(ctx, "/events"+params.query())
 	if err != nil {
 		return nil, err
 	}
-	var page EventPage
-	if err := json.Unmarshal(body, &page); err != nil {
+	var list EventList
+	if err := json.Unmarshal(body, &list); err != nil {
 		return nil, fmt.Errorf("fingerly: decode events: %w", err)
 	}
-	page.Raw = body
-	return &page, nil
+	return &list, nil
 }
 
 // query renders the filters as a URL query, omitting every unset one.

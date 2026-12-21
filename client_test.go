@@ -8,7 +8,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -18,25 +21,78 @@ const (
 	testRequestID = "0199a963-e400-7000-8000-000000000001"
 )
 
-// eventBody is a minimal event carrying every field the API always sends.
-func eventBody(overrides map[string]any) map[string]any {
-	body := map[string]any{
-		"request_id":   testRequestID,
-		"visitor_id":   "visitor-test",
-		"occurred_at":  "2026-09-17T12:00:00Z",
-		"state":        "enriched",
-		"environment":  "development",
-		"platform":     "web",
-		"sdk_platform": "web",
-		"sdk_version":  "0.1.0",
-		"ip_network":   "203.0.113.0/24",
-		"triggers":     []any{},
-		"has_document": false,
+// absent, as an override, leaves a key out.
+var absent = &struct{ absent bool }{true}
+
+// contractResponses are the response fixtures of the vendored contract, by
+// name.
+var contractResponses = sync.OnceValue(func() map[string]json.RawMessage {
+	raw, err := os.ReadFile(filepath.Join(contractDir, "fixtures.json"))
+	if err != nil {
+		panic(err)
 	}
-	for key, value := range overrides {
-		body[key] = value
+	var fixtures contractFixtures
+	if err := json.Unmarshal(raw, &fixtures); err != nil {
+		panic(err)
+	}
+	bodies := map[string]json.RawMessage{}
+	for _, fixture := range fixtures.Responses {
+		bodies[fixture.Name] = fixture.Body
+	}
+	return bodies
+})
+
+// fixtureBody is a fresh decoded copy of one response fixture's body.
+func fixtureBody(name string) map[string]any {
+	raw, ok := contractResponses()[name]
+	if !ok {
+		panic("no fixture " + name)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(raw, &body); err != nil {
+		panic(err)
 	}
 	return body
+}
+
+// eventObject is the event of the event_read fixture with overrides applied.
+// A key is a dotted path, such as "visitor.identifiable"; the value absent
+// leaves the key out.
+func eventObject(overrides map[string]any) map[string]any {
+	event := fixtureBody("event_read")["event"].(map[string]any)
+	for path, value := range overrides {
+		object := event
+		keys := strings.Split(path, ".")
+		for _, key := range keys[:len(keys)-1] {
+			object = object[key].(map[string]any)
+		}
+		last := keys[len(keys)-1]
+		if value == absent {
+			delete(object, last)
+			continue
+		}
+		object[last] = value
+	}
+	return event
+}
+
+// eventBody is an event read, archive not written yet, whose event is
+// eventObject(overrides).
+func eventBody(overrides map[string]any) map[string]any {
+	return map[string]any{
+		"event":        eventObject(overrides),
+		"has_document": false,
+		"consumed_at":  nil,
+		"document":     nil,
+	}
+}
+
+// listBody is the first page of a listing holding rows.
+func listBody(rows ...map[string]any) map[string]any {
+	if rows == nil {
+		rows = []map[string]any{}
+	}
+	return map[string]any{"rows": rows, "page": 1, "page_size": 50}
 }
 
 // recorder is a stand-in API that records what reached it.
@@ -172,7 +228,13 @@ func TestRequestIDIsEscapedIntoOneSegment(t *testing.T) {
 }
 
 func TestAPIVersionAppliesToEveryRequest(t *testing.T) {
-	rec := newRecorder(t, respondJSON(http.StatusOK, eventBody(nil)))
+	rec := newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/events") {
+			respondJSON(http.StatusOK, listBody())(w, r)
+			return
+		}
+		respondJSON(http.StatusOK, eventBody(nil))(w, r)
+	})
 	client := testClient(rec, WithAPIVersion("v2"))
 	if _, err := client.Events.Get(context.Background(), testRequestID); err != nil {
 		t.Fatalf("Get: %v", err)

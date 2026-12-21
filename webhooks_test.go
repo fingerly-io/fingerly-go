@@ -115,42 +115,90 @@ func TestVerifyWebhookRefusesMalformedInput(t *testing.T) {
 	}
 }
 
-func TestWebhookEventDecodesTheEnvelope(t *testing.T) {
-	body := []byte(`{
-		"id": "01a0a851-0c4e-7f23-b8d1-6e2f94c0a7b5",
-		"type": "identification.completed",
-		"version": 1,
-		"organization_id": "01a0a7f2-3c18-7b40-8d2e-5f6a9b1c0d37",
-		"environment": "live",
-		"created_at": "2026-09-16T09:41:12Z",
-		"data": {"request_id": "01a0a84b-e6a2-7c09-9f51-0b3d7a26c8e4", "level": "high"}
-	}`)
-
-	var event WebhookEvent
-	if err := json.Unmarshal(body, &event); err != nil {
-		t.Fatalf("Unmarshal: %v", err)
-	}
-	if event.ID != "01a0a851-0c4e-7f23-b8d1-6e2f94c0a7b5" || event.Type != "identification.completed" {
-		t.Errorf("id %q type %q", event.ID, event.Type)
-	}
-	if event.Version != 1 || event.Environment != "live" {
-		t.Errorf("version %d environment %q", event.Version, event.Environment)
-	}
-	if !event.CreatedAt.Equal(time.Date(2026, 9, 16, 9, 41, 12, 0, time.UTC)) {
-		t.Errorf("created at %v", event.CreatedAt)
+func TestParseWebhookDecodesTheEnvelopeAndItsData(t *testing.T) {
+	envelope := func(eventType string, data any) []byte {
+		body, err := json.Marshal(map[string]any{
+			"id":              "01a0a851-0c4e-7f23-b8d1-6e2f94c0a7b5",
+			"type":            eventType,
+			"version":         1,
+			"organization_id": "01a0a7f2-3c18-7b40-8d2e-5f6a9b1c0d37",
+			"environment":     "live",
+			"created_at":      "2026-09-16T09:41:12Z",
+			"data":            data,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return body
 	}
 
-	// Data stays raw, so a new event type needs no SDK upgrade.
-	var data struct {
-		RequestID string `json:"request_id"`
-		Level     string `json:"level"`
+	delivery, err := ParseWebhook(envelope("visitor.suspect", eventObject(nil)))
+	if err != nil {
+		t.Fatalf("ParseWebhook: %v", err)
 	}
-	if err := json.Unmarshal(event.Data, &data); err != nil {
-		t.Fatalf("Unmarshal data: %v", err)
+	if delivery.ID != "01a0a851-0c4e-7f23-b8d1-6e2f94c0a7b5" || delivery.Type != WebhookVisitorSuspect ||
+		delivery.Version != 1 || delivery.Environment != WebhookEnvironmentLive ||
+		delivery.OrganizationID != "01a0a7f2-3c18-7b40-8d2e-5f6a9b1c0d37" {
+		t.Errorf("envelope is %+v", delivery)
 	}
-	if data.RequestID == "" || data.Level != "high" {
-		t.Errorf("data is %+v", data)
+	if !delivery.CreatedAt.Equal(time.Date(2026, 9, 16, 9, 41, 12, 0, time.UTC)) {
+		t.Errorf("created at %v", delivery.CreatedAt)
 	}
+	if delivery.Event == nil || delivery.Refusal != nil || !delivery.Event.Identifiable() || len(delivery.Event.Raw) == 0 {
+		t.Fatalf("event %+v refusal %+v", delivery.Event, delivery.Refusal)
+	}
+
+	refused, err := ParseWebhook(envelope("identification.refused", map[string]any{
+		"request_id": "r", "sdk_key_id": "k", "project_id": nil, "reason": "origin_not_allowed",
+		"status": 403, "retry_after_seconds": nil, "scope": nil, "suppressed": 0,
+	}))
+	if err != nil {
+		t.Fatalf("ParseWebhook: %v", err)
+	}
+	if refused.Event != nil || refused.Refusal == nil || refused.Refusal.Reason != RefusalOriginNotAllowed ||
+		refused.Refusal.ProjectID != nil || refused.Refusal.Scope != nil || refused.Refusal.Status != 403 {
+		t.Errorf("refusal is %+v", refused.Refusal)
+	}
+
+	// A type this release does not know keeps Data raw, so it needs no
+	// upgrade.
+	other, err := ParseWebhook(envelope("usage.daily_settled", map[string]any{"day": "2026-09-15"}))
+	if err != nil {
+		t.Fatalf("ParseWebhook: %v", err)
+	}
+	if other.Event != nil || other.Refusal != nil || string(other.Data) != `{"day":"2026-09-15"}` {
+		t.Errorf("delivery is %+v", other)
+	}
+	future, err := ParseWebhook(envelope("type.from_the_future", []any{1}))
+	if err != nil || future.Type != "type.from_the_future" || string(future.Data) != "[1]" {
+		t.Errorf("future delivery %+v, %v", future, err)
+	}
+}
+
+func TestParseWebhookRefusesWhatIsNotADelivery(t *testing.T) {
+	event := eventObject(nil)
+	delete(event, "visitor")
+	for name, body := range map[string]string{
+		"not json":            "{",
+		"null":                "null",
+		"no data":             `{"id":"1","type":"webhook.test","version":1,"organization_id":"o","environment":"test","created_at":"2026-09-16T09:41:12Z"}`,
+		"a refusal short":     `{"id":"1","type":"identification.refused","version":1,"organization_id":"o","environment":"test","created_at":"2026-09-16T09:41:12Z","data":{"request_id":"r"}}`,
+		"an event short":      `{"id":"1","type":"identification.completed","version":1,"organization_id":"o","environment":"test","created_at":"2026-09-16T09:41:12Z","data":` + mustJSON(t, event) + `}`,
+		"an event that is no": `{"id":"1","type":"visitor.suspect","version":1,"organization_id":"o","environment":"test","created_at":"2026-09-16T09:41:12Z","data":null}`,
+	} {
+		if delivery, err := ParseWebhook([]byte(body)); err == nil || !strings.HasPrefix(err.Error(), "fingerly: decode webhook: ") {
+			t.Errorf("%s: %+v, %v", name, delivery, err)
+		}
+	}
+}
+
+func mustJSON(t *testing.T, value any) string {
+	t.Helper()
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
 }
 
 func TestVerifyWebhookChecksAtMost32Signatures(t *testing.T) {

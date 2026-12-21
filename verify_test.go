@@ -25,19 +25,21 @@ var envelopeConsumed = map[string]any{
 	},
 }
 
-// freshEvent is an identifiable, scored event that occurred age ago.
+// freshEvent is an identifiable, scored event read whose event occurred age
+// ago, with overrides applied as eventObject applies them.
 func freshEvent(age time.Duration, overrides map[string]any) map[string]any {
-	body := eventBody(map[string]any{
-		"occurred_at":   time.Now().Add(-age).UTC().Format(time.RFC3339),
-		"tag":           "checkout",
-		"suspect_score": 12,
-		"suspect_level": "low",
-	})
-	for key, value := range overrides {
-		body[key] = value
+	fields := map[string]any{
+		"occurred_at": time.Now().Add(-age).UTC().Format("2006-01-02T15:04:05.000Z"),
+		"tag":         "checkout",
 	}
-	return body
+	for key, value := range overrides {
+		fields[key] = value
+	}
+	return eventBody(fields)
 }
+
+// unidentifiable is the override that makes an event name no visitor.
+var unidentifiable = map[string]any{"visitor.identifiable": false, "visitor.id": nil}
 
 // routes answers a GET with read and a POST with consume.
 func routes(read, consume http.HandlerFunc) http.HandlerFunc {
@@ -158,7 +160,8 @@ func TestVerifyPassesAndConsumesOnceAfterTheRead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Verify: %v", err)
 	}
-	if !result.OK || result.Reason != "" || result.Event == nil || result.Event.RequestID != testRequestID {
+	if !result.OK || result.Reason != "" || result.Event == nil || result.Read == nil ||
+		result.Event != &result.Read.Event || result.Event.RequestID != "01a0a84b-e6a2-7c09-9f51-0b3d7a26c8e4" {
 		t.Errorf("result is %+v", result)
 	}
 	if len(rec.requests) != 2 || rec.requests[0].Method != http.MethodGet || rec.requests[1].URL.Path != consumePath {
@@ -182,22 +185,25 @@ func TestVerifyReasons(t *testing.T) {
 		{"not found", notFound, consumedOK(), "", VerifyNotFound, 0},
 		{"too old", respondJSON(http.StatusOK, freshEvent(time.Hour, nil)), consumedOK(), "", VerifyTooOld, 0},
 		{"unreadable occurred_at", respondJSON(http.StatusOK, freshEvent(0, map[string]any{"occurred_at": "yesterday"})), consumedOK(), "", VerifyTooOld, 0},
-		{"missing occurred_at", respondJSON(http.StatusOK, freshEvent(0, map[string]any{"occurred_at": nil})), consumedOK(), "", VerifyTooOld, 0},
+		{"null occurred_at", respondJSON(http.StatusOK, freshEvent(0, map[string]any{"occurred_at": nil})), consumedOK(), "", VerifyTooOld, 0},
+		{"missing occurred_at", respondJSON(http.StatusOK, freshEvent(0, map[string]any{"occurred_at": absent})), consumedOK(), "", VerifyTooOld, 0},
 		{"tag mismatch", respondJSON(http.StatusOK, freshEvent(0, nil)), consumedOK(), "signup", VerifyTagMismatch, 0},
 		{"missing tag", respondJSON(http.StatusOK, freshEvent(0, map[string]any{"tag": nil})), consumedOK(), "checkout", VerifyTagMismatch, 0},
-		{"unidentifiable", respondJSON(http.StatusOK, freshEvent(0, map[string]any{"visitor_id": ""})), consumedOK(), "", VerifyUnidentifiable, 0},
-		{"unscored", respondJSON(http.StatusOK, freshEvent(0, map[string]any{"suspect_score": nil})), consumedOK(), "", VerifyUnscored, 0},
+		{"unidentifiable", respondJSON(http.StatusOK, freshEvent(0, unidentifiable)), consumedOK(), "", VerifyUnidentifiable, 0},
+		{"unscored", respondJSON(http.StatusOK, freshEvent(0, map[string]any{"risk": nil, "signals": nil})), consumedOK(), "", VerifyUnscored, 0},
+		// A zero score is a score.
+		{"zero score passes", respondJSON(http.StatusOK, freshEvent(0, map[string]any{"risk.score": 0})), consumedOK(), "", "", 1},
 		{"already consumed", respondJSON(http.StatusOK, freshEvent(0, nil)), respondJSON(http.StatusConflict, literalConsumed), "", VerifyAlreadyConsumed, 1},
 		{"gone when consumed", respondJSON(http.StatusOK, freshEvent(0, nil)), notFound, "", VerifyNotFound, 1},
 		// The first failing check wins.
 		{"too old before the rest", respondJSON(http.StatusOK, freshEvent(time.Hour, map[string]any{
-			"tag": "other", "visitor_id": "", "suspect_score": nil,
+			"tag": "other", "visitor.identifiable": false, "visitor.id": nil, "risk": nil,
 		})), consumedOK(), "checkout", VerifyTooOld, 0},
 		{"tag before identity", respondJSON(http.StatusOK, freshEvent(0, map[string]any{
-			"tag": "other", "visitor_id": "", "suspect_score": nil,
+			"tag": "other", "visitor.identifiable": false, "visitor.id": nil, "risk": nil,
 		})), consumedOK(), "checkout", VerifyTagMismatch, 0},
 		{"identity before score", respondJSON(http.StatusOK, freshEvent(0, map[string]any{
-			"visitor_id": "", "suspect_score": nil,
+			"visitor.identifiable": false, "visitor.id": nil, "risk": nil,
 		})), consumedOK(), "", VerifyUnidentifiable, 0},
 		// A clock running ahead never makes an event too old.
 		{"future occurred_at passes", respondJSON(http.StatusOK, freshEvent(-time.Hour, nil)), consumedOK(), "", "", 1},
@@ -217,13 +223,40 @@ func TestVerifyReasons(t *testing.T) {
 			if result.Reason != tt.want || result.OK != (tt.want == "") {
 				t.Errorf("result is ok %v reason %q, want %q", result.OK, result.Reason, tt.want)
 			}
-			if (result.Event == nil) != (tt.want == VerifyNotFound) {
+			if (result.Event == nil) != (tt.want == VerifyNotFound) || (result.Read == nil) != (tt.want == VerifyNotFound) {
 				t.Errorf("event is %v for reason %q", result.Event, result.Reason)
 			}
 			if rec.consumes() != tt.consumes {
 				t.Errorf("%d consume requests, want %d", rec.consumes(), tt.consumes)
 			}
 		})
+	}
+}
+
+// Only occurred_at is read leniently: any other missing key fails the read,
+// as Get does, and no consume is sent.
+func TestVerifyRefusesAnEventWithAMissingKey(t *testing.T) {
+	rec := newRecorder(t, routes(respondJSON(http.StatusOK, freshEvent(0, map[string]any{
+		"occurred_at": "yesterday", "visitor.identifiable": absent,
+	})), consumedOK()))
+	result, err := testClient(rec).Events.Verify(context.Background(), testRequestID, nil)
+	if result != nil || err == nil || !strings.Contains(err.Error(), `"identifiable"`) {
+		t.Errorf("result %+v error %v", result, err)
+	}
+	if rec.consumes() != 0 {
+		t.Errorf("%d consume requests", rec.consumes())
+	}
+}
+
+// The lenient occurred_at keeps the bytes as they arrived.
+func TestVerifyKeepsTheRawEventOfAnUnreadableTime(t *testing.T) {
+	rec := newRecorder(t, routes(respondJSON(http.StatusOK, freshEvent(0, map[string]any{"occurred_at": "yesterday"})), consumedOK()))
+	result, err := testClient(rec).Events.Verify(context.Background(), testRequestID, nil)
+	if err != nil || result.Reason != VerifyTooOld {
+		t.Fatalf("result %+v error %v", result, err)
+	}
+	if !strings.Contains(string(result.Event.Raw), `"yesterday"`) || !strings.Contains(string(result.Read.Raw), `"yesterday"`) {
+		t.Errorf("Raw is %s", result.Event.Raw)
 	}
 }
 

@@ -5,119 +5,152 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
 
 func TestGetDecodesAnEventAndKeepsTheRawBody(t *testing.T) {
-	rec := newRecorder(t, respondJSON(http.StatusOK, eventBody(map[string]any{
-		"tag":           "checkout:8412",
-		"suspect_score": 37,
-		"suspect_level": "high",
-		"triggers": []any{
-			map[string]any{"signal": "tor", "weight": 14, "confidence": "high"},
-		},
+	body := eventBody(map[string]any{
+		"tag":          "checkout:8412",
+		"risk":         map[string]any{"score": 37, "level": "high", "threshold": 30},
 		"future_field": "kept",
-	})))
+	})
+	body["future_beside"] = "kept too"
+	rec := newRecorder(t, respondJSON(http.StatusOK, body))
 
-	event, err := testClient(rec).Events.Get(context.Background(), testRequestID)
+	read, err := testClient(rec).Events.Get(context.Background(), testRequestID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if event.Tag != "checkout:8412" || event.SuspectLevel != "high" {
-		t.Errorf("tag %q level %q", event.Tag, event.SuspectLevel)
+	event := read.Event
+	if event.Tag == nil || *event.Tag != "checkout:8412" || event.Risk == nil || event.Risk.Level != SuspectLevelHigh {
+		t.Errorf("tag %v risk %+v", event.Tag, event.Risk)
 	}
 	if score, ok := event.Score(); !ok || score != 37 {
 		t.Errorf("Score() = %d, %v", score, ok)
 	}
-	if len(event.Triggers) != 1 || event.Triggers[0].Signal != "tor" {
-		t.Errorf("triggers are %v", event.Triggers)
+	if event.Risk.Threshold == nil || *event.Risk.Threshold != 30 {
+		t.Errorf("threshold is %v", event.Risk.Threshold)
 	}
-	want := time.Date(2026, 9, 17, 12, 0, 0, 0, time.UTC)
+	want := time.Date(2026, 9, 16, 9, 41, 12, 482_000_000, time.UTC)
 	if !event.OccurredAt.Equal(want) {
 		t.Errorf("occurred at %v, want %v", event.OccurredAt, want)
 	}
-	// A field added after this SDK shipped is still reachable through Raw.
-	if !bytes.Contains(event.Raw, []byte("future_field")) {
-		t.Error("Raw does not carry the undeclared field")
+	// A key added after this SDK shipped is still reachable through Raw.
+	if !bytes.Contains(event.Raw, []byte("future_field")) || bytes.Contains(event.Raw, []byte("future_beside")) {
+		t.Errorf("event Raw is %s", event.Raw)
+	}
+	if !bytes.Contains(read.Raw, []byte("future_beside")) {
+		t.Error("read Raw does not carry the undeclared key")
+	}
+	if read.HasDocument || read.ConsumedAt != nil || read.Document != nil {
+		t.Errorf("has_document %v consumed_at %v document %s", read.HasDocument, read.ConsumedAt, read.Document)
+	}
+	if doc, err := read.ParseDocument(); doc != nil || err != nil {
+		t.Errorf("ParseDocument() = %v, %v", doc, err)
 	}
 }
 
-func TestGetDecodesTheProjectID(t *testing.T) {
+// Every key of the event object is required: a missing one fails the read,
+// at any depth, while null is accepted only where the contract allows it.
+func TestGetRefusesAnEventWithAMissingKey(t *testing.T) {
+	for _, path := range []string{
+		"project_id", "origin", "state_reason", "page", "visitor.id", "visitor.ai",
+		"risk", "risk.threshold", "signals", "signals.vpn", "signals.bot.fired",
+		"signals.bot.fired.0.confidence", "device.agent.version", "sdk.key_id",
+		"network.anonymity", "network.asn.name", "velocity.hours_24.distinct_countries",
+	} {
+		t.Run(path, func(t *testing.T) {
+			body := eventBody(nil)
+			object := body["event"]
+			keys := strings.Split(path, ".")
+			for _, key := range keys[:len(keys)-1] {
+				switch container := object.(type) {
+				case map[string]any:
+					object = container[key]
+				case []any:
+					object = container[0]
+				}
+			}
+			delete(object.(map[string]any), keys[len(keys)-1])
+			rec := newRecorder(t, respondJSON(http.StatusOK, body))
+			_, err := testClient(rec).Events.Get(context.Background(), testRequestID)
+			if err == nil || !strings.Contains(err.Error(), strconv.Quote(keys[len(keys)-1])) {
+				t.Errorf("error is %v", err)
+			}
+		})
+	}
+	for _, key := range []string{"has_document", "consumed_at", "document", "event"} {
+		body := eventBody(nil)
+		delete(body, key)
+		rec := newRecorder(t, respondJSON(http.StatusOK, body))
+		if _, err := testClient(rec).Events.Get(context.Background(), testRequestID); err == nil {
+			t.Errorf("a read without %s decoded", key)
+		}
+	}
+	for _, path := range []string{"request_id", "visitor", "visitor.identifiable", "device", "risk.score", "occurred_at"} {
+		rec := newRecorder(t, respondJSON(http.StatusOK, eventBody(map[string]any{path: nil})))
+		if _, err := testClient(rec).Events.Get(context.Background(), testRequestID); err == nil {
+			t.Errorf("a null %s decoded", path)
+		}
+	}
+}
+
+func TestListDecodesEveryRow(t *testing.T) {
 	const project = "0199a963-e400-7000-8000-0000000000a1"
-	rec := newRecorder(t, respondJSON(http.StatusOK, eventBody(map[string]any{
-		"project_id": project,
-	})))
-	event, err := testClient(rec).Events.Get(context.Background(), testRequestID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
-	if event.ProjectID != project {
-		t.Errorf("project id is %q, want %q", event.ProjectID, project)
-	}
-}
-
-func TestGetAcceptsAnEventWithoutAProjectID(t *testing.T) {
-	// An older server does not send project_id at all.
-	rec := newRecorder(t, respondJSON(http.StatusOK, eventBody(nil)))
-	event, err := testClient(rec).Events.Get(context.Background(), testRequestID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
-	if event.ProjectID != "" {
-		t.Errorf("project id is %q, want empty", event.ProjectID)
-	}
-	if event.RequestID != testRequestID {
-		t.Errorf("request id is %q", event.RequestID)
-	}
-}
-
-func TestListDecodesTheProjectIDOfEachRow(t *testing.T) {
-	const project = "0199a963-e400-7000-8000-0000000000a1"
-	rec := newRecorder(t, respondJSON(http.StatusOK, map[string]any{
-		"rows": []any{
-			eventBody(map[string]any{"project_id": project}),
-			eventBody(nil),
-		},
-		"page":      1,
-		"page_size": 50,
-	}))
+	rec := newRecorder(t, respondJSON(http.StatusOK, listBody(
+		eventObject(map[string]any{"project_id": project}),
+		eventObject(map[string]any{"risk": nil, "signals": nil}),
+	)))
 	page, err := testClient(rec).Events.List(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if len(page.Rows) != 2 {
-		t.Fatalf("decoded %d rows, want 2", len(page.Rows))
+	if len(page.Rows) != 2 || page.Page != 1 || page.PageSize != 50 {
+		t.Fatalf("decoded %d rows, page %d size %d", len(page.Rows), page.Page, page.PageSize)
 	}
-	if page.Rows[0].ProjectID != project || page.Rows[1].ProjectID != "" {
-		t.Errorf("project ids are %q and %q", page.Rows[0].ProjectID, page.Rows[1].ProjectID)
+	if page.Rows[0].ProjectID != project || !page.Rows[0].Scored() || page.Rows[1].Scored() {
+		t.Errorf("rows are %+v", page.Rows)
+	}
+	if len(page.Raw) == 0 || len(page.Rows[1].Raw) == 0 {
+		t.Error("Raw is empty")
+	}
+
+	rec = newRecorder(t, respondJSON(http.StatusOK, map[string]any{"rows": []any{}, "page": 1}))
+	if _, err := testClient(rec).Events.List(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "page_size") {
+		t.Errorf("a listing without page_size: %v", err)
 	}
 }
 
 func TestUnscoredEventIsDistinctFromZero(t *testing.T) {
 	rec := newRecorder(t, respondJSON(http.StatusOK, eventBody(map[string]any{
-		"suspect_score": nil,
+		"risk": nil, "signals": nil,
 	})))
-	event, err := testClient(rec).Events.Get(context.Background(), testRequestID)
+	read, err := testClient(rec).Events.Get(context.Background(), testRequestID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if event.Scored() {
+	if read.Event.Scored() {
 		t.Error("an unscored event reports itself as scored")
 	}
-	if score, ok := event.Score(); ok || score != 0 {
+	if score, ok := read.Event.Score(); ok || score != 0 {
 		t.Errorf("Score() = %d, %v; want 0, false", score, ok)
+	}
+	if read.Event.Signals.Get(SignalVPN) != nil {
+		t.Error("Get on nil signals answered a group")
 	}
 
 	rec = newRecorder(t, respondJSON(http.StatusOK, eventBody(map[string]any{
-		"suspect_score": 0,
+		"risk": map[string]any{"score": 0, "level": "low", "threshold": nil},
 	})))
-	event, err = testClient(rec).Events.Get(context.Background(), testRequestID)
+	read, err = testClient(rec).Events.Get(context.Background(), testRequestID)
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if !event.Scored() {
-		t.Error("a zero score must still count as scored")
+	if !read.Event.Scored() || read.Event.Risk.Threshold != nil {
+		t.Errorf("a zero score must still count as scored: %+v", read.Event.Risk)
 	}
 }
 

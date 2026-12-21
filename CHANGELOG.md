@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.0.0
+
+- The API is stable from this release, and the SDK follows semantic
+  versioning.
+- `Events.Get` answers an `*EventRead`: the event object in `Event`, with
+  `HasDocument`, `ConsumedAt` and `Document` beside it. `Events.List` answers
+  an `*EventList` whose `Rows` are event objects.
+- `EventObject` groups the event: `Visitor`, `Risk`, `Signals` (one
+  `*EventSignalGroup` per group, with `Result`, `Confidence`, `Partial`,
+  `Reason` and the `Fired` signals), `Device`, `SDK`, `Network` and
+  `Velocity`. Every key is required; a nullable one is a pointer, nil for
+  `null`. Unknown keys stay in `Raw`, unknown groups in `EventSignals.Other`
+  and unknown values as they arrived.
+- `ParseWebhook` decodes a delivery: `Event` for
+  `identification.completed` and `visitor.suspect`, `Refusal` for
+  `identification.refused`, and `Data` raw for every type.
+- `Verify` reads `Visitor.Identifiable` and `Risk`, and its result carries
+  the event object and the whole read.
+- `StateReason` and `AnonymityNetworkNone` are new constants, and the
+  instrumentation group and signal are `SignalInstrumentationDetected` and
+  `SignalInstrumentation`.
+
 ## 0.9.0
 
 - `Event.Checks` answers every group that applies on the event's platform:

@@ -2,7 +2,6 @@ package fingerly_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,11 +21,14 @@ import (
 func ExampleNew() {
 	client := fingerly.New(os.Getenv("FINGERLY_SECRET_KEY"))
 
-	event, err := client.Events.Get(context.Background(), "01a0a84b-e6a2-7c09-9f51-0b3d7a26c8e4")
+	read, err := client.Events.Get(context.Background(), "01a0a84b-e6a2-7c09-9f51-0b3d7a26c8e4")
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(event.VisitorID, event.SuspectLevel)
+	event := read.Event
+	if event.Visitor.Identifiable && event.Risk != nil {
+		fmt.Println(*event.Visitor.ID, event.Risk.Level)
+	}
 }
 
 // A zero field is not sent, so the server applies its own default.
@@ -42,7 +44,9 @@ func ExampleEventsService_List() {
 		log.Fatal(err)
 	}
 	for _, event := range page.Rows {
-		fmt.Println(event.RequestID, event.IPNetwork)
+		if event.Network != nil {
+			fmt.Println(event.RequestID, event.Network.IPNetwork)
+		}
 	}
 }
 
@@ -51,7 +55,7 @@ func ExampleAPIError() {
 	client := fingerly.New(os.Getenv("FINGERLY_SECRET_KEY"))
 
 	decide := func(ctx context.Context, orderID, requestID string) (string, error) {
-		event, err := client.Events.Get(ctx, requestID)
+		read, err := client.Events.Get(ctx, requestID)
 		var apiErr *fingerly.APIError
 		switch {
 		case errors.Is(err, fingerly.ErrEventPending):
@@ -64,14 +68,18 @@ func ExampleAPIError() {
 			return "", err
 		}
 
-		if event.Tag != "checkout:"+orderID || time.Since(event.OccurredAt) > 2*time.Minute {
+		event := read.Event
+		if event.Tag == nil || *event.Tag != "checkout:"+orderID || time.Since(event.OccurredAt) > 2*time.Minute {
 			return "refuse", nil
 		}
 		// An unscored event is not a clean one; treat it as unknown.
 		if !event.Scored() {
 			return "challenge", nil
 		}
-		switch event.SuspectLevel {
+		if g := event.Signals.Get(fingerly.SignalInstrumentationDetected); g != nil && g.Result == fingerly.CheckResultFound {
+			return "review", nil
+		}
+		switch event.Risk.Level {
 		case fingerly.SuspectLevelHigh:
 			return "review", nil
 		case fingerly.SuspectLevelMedium:
@@ -133,7 +141,7 @@ func ExampleEventsService_Verify() {
 		log.Fatal(err)
 	case !result.OK:
 		fmt.Println("refused:", result.Reason)
-	case result.Event.SuspectLevel == fingerly.SuspectLevelHigh:
+	case result.Event.Risk.Level == fingerly.SuspectLevelHigh:
 		fmt.Println("refused: high risk")
 	default:
 		fmt.Println("allowed")
@@ -141,6 +149,7 @@ func ExampleEventsService_Verify() {
 }
 
 // Verify the raw bytes before decoding them: re-encoding changes the digest.
+// ParseWebhook then decodes the delivery, with the event object as its data.
 func ExampleVerifyWebhook() {
 	http.HandleFunc("/webhooks/fingerly", func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
@@ -158,13 +167,23 @@ func ExampleVerifyWebhook() {
 			return
 		}
 
-		var event fingerly.WebhookEvent
-		if err := json.Unmarshal(body, &event); err != nil {
+		delivery, err := fingerly.ParseWebhook(body)
+		if err != nil {
 			http.Error(w, "unreadable event", http.StatusBadRequest)
 			return
 		}
-		// Deduplicate on the event ID: a delivery may arrive more than once.
-		enqueue(event.ID, body)
+		switch delivery.Type {
+		case fingerly.WebhookVisitorSuspect:
+			if delivery.Event.Risk != nil && delivery.Event.Risk.Level == fingerly.SuspectLevelHigh {
+				// Review the visitor.
+			}
+		case fingerly.WebhookIdentificationRefused:
+			if delivery.Refusal.Reason == fingerly.RefusalRateLimited {
+				// Look at the traffic of the key.
+			}
+		}
+		// Deduplicate on the delivery ID: a delivery may arrive more than once.
+		enqueue(delivery.ID, body)
 		w.WriteHeader(http.StatusNoContent)
 	})
 }

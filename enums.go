@@ -12,55 +12,55 @@ package fingerly
 // An untyped literal still compiles against these types; a variable of type
 // string needs a conversion, such as fingerly.Signal(name).
 
-// Signal is a signal group or raw signal identifier. A trigger's Signal is the
-// raw signal that fired, such as SignalVPNPublic, and its Group is the group
-// it was scored under, the name a console shows, such as SignalVPN. Checks
-// are keyed by group. Some names, such as SignalDeviceFarm, are both a group
-// and a raw signal, so one type serves both.
+// Signal is a signal group or signal identifier. EventSignals is keyed by
+// group, such as SignalVPN, the name a console shows, and each
+// EventFiredSignal names the signal that counted in its group, such as
+// SignalVPNPublic. Some names, such as SignalDeviceFarm, are both a group and
+// a signal, so one type serves both.
 type Signal string
 
-// Signal groups, reported on EventTrigger.Group and as the keys of Checks.
+// Signal groups, the keys of EventSignals.
 const (
-	SignalTor                   Signal = "tor"
-	SignalDatacenterProxy       Signal = "datacenter_proxy"
-	SignalResidentialProxy      Signal = "residential_proxy"
-	SignalVPN                   Signal = "vpn"
-	SignalIPBlocklist           Signal = "ip_blocklist"
-	SignalIPReputation          Signal = "ip_reputation"
-	SignalNetworkAnomaly        Signal = "network_anomaly"
-	SignalLocationSpoofing      Signal = "location_spoofing"
-	SignalIOSSimulator          Signal = "ios_simulator"
-	SignalAndroidEmulator       Signal = "android_emulator"
-	SignalVirtualMachine        Signal = "virtual_machine"
-	SignalJailbrokenDevice      Signal = "jailbroken_device"
-	SignalRootedDevice          Signal = "rooted_device"
-	SignalBootloaderUnlocked    Signal = "bootloader_unlocked"
-	SignalClonedApp             Signal = "cloned_app"
-	SignalDeviceFarm            Signal = "device_farm"
-	SignalMITMAttack            Signal = "mitm_attack"
-	SignalFridaDetected         Signal = "frida_detected"
-	SignalBrowserTampering      Signal = "browser_tampering"
-	SignalFingerprintSuppressed Signal = "fingerprint_suppressed"
-	SignalIdentityObfuscated    Signal = "identity_obfuscated"
-	SignalDeveloperTools        Signal = "developer_tools"
-	SignalRemoteControl         Signal = "remote_control"
-	SignalBot                   Signal = "bot"
-	SignalHighActivity          Signal = "high_activity"
-	SignalIncognitoMode         Signal = "incognito_mode"
-	SignalPrivacySettings       Signal = "privacy_settings"
-	SignalEmbeddedWebView       Signal = "embedded_web_view"
-	SignalActiveCall            Signal = "active_call"
-	SignalAttestationMissing    Signal = "attestation_missing"
-	SignalAttestationFailed     Signal = "attestation_failed"
-	SignalDeviceInconsistent    Signal = "device_inconsistent"
-	SignalReportIncomplete      Signal = "report_incomplete"
-	SignalCustomRootCA          Signal = "custom_root_ca"
-	SignalSecondaryUserProfile  Signal = "secondary_user_profile"
-	SignalPrivateProfile        Signal = "private_profile"
+	SignalTor                     Signal = "tor"
+	SignalDatacenterProxy         Signal = "datacenter_proxy"
+	SignalResidentialProxy        Signal = "residential_proxy"
+	SignalVPN                     Signal = "vpn"
+	SignalIPBlocklist             Signal = "ip_blocklist"
+	SignalIPReputation            Signal = "ip_reputation"
+	SignalNetworkAnomaly          Signal = "network_anomaly"
+	SignalLocationSpoofing        Signal = "location_spoofing"
+	SignalIOSSimulator            Signal = "ios_simulator"
+	SignalAndroidEmulator         Signal = "android_emulator"
+	SignalVirtualMachine          Signal = "virtual_machine"
+	SignalJailbrokenDevice        Signal = "jailbroken_device"
+	SignalRootedDevice            Signal = "rooted_device"
+	SignalBootloaderUnlocked      Signal = "bootloader_unlocked"
+	SignalClonedApp               Signal = "cloned_app"
+	SignalDeviceFarm              Signal = "device_farm"
+	SignalMITMAttack              Signal = "mitm_attack"
+	SignalInstrumentationDetected Signal = "instrumentation_detected"
+	SignalBrowserTampering        Signal = "browser_tampering"
+	SignalFingerprintSuppressed   Signal = "fingerprint_suppressed"
+	SignalIdentityObfuscated      Signal = "identity_obfuscated"
+	SignalDeveloperTools          Signal = "developer_tools"
+	SignalRemoteControl           Signal = "remote_control"
+	SignalBot                     Signal = "bot"
+	SignalHighActivity            Signal = "high_activity"
+	SignalIncognitoMode           Signal = "incognito_mode"
+	SignalPrivacySettings         Signal = "privacy_settings"
+	SignalEmbeddedWebView         Signal = "embedded_web_view"
+	SignalActiveCall              Signal = "active_call"
+	SignalAttestationMissing      Signal = "attestation_missing"
+	SignalAttestationFailed       Signal = "attestation_failed"
+	SignalDeviceInconsistent      Signal = "device_inconsistent"
+	SignalReportIncomplete        Signal = "report_incomplete"
+	SignalCustomRootCA            Signal = "custom_root_ca"
+	SignalSecondaryUserProfile    Signal = "secondary_user_profile"
+	SignalPrivateProfile          Signal = "private_profile"
 )
 
-// Raw signals, reported on EventTrigger.Signal and an archived
-// EventRiskReport. A group above whose name is also a raw signal, such as
+// Signals, reported on EventFiredSignal.Signal and an archived
+// EventRiskReport. A group above whose name is also a signal, such as
 // SignalTor or SignalDeviceFarm, is not repeated here.
 const (
 	SignalProxy                            Signal = "proxy"
@@ -91,7 +91,7 @@ const (
 	SignalRepeatedReinstall                Signal = "repeated_reinstall"
 	SignalDeviceActivityHigh               Signal = "device_activity_high"
 	SignalDeviceActivityVeryHigh           Signal = "device_activity_very_high"
-	SignalFrida                            Signal = "frida"
+	SignalInstrumentation                  Signal = "instrumentation"
 	SignalTampering                        Signal = "tampering"
 	SignalAntidetectBrowser                Signal = "antidetect_browser"
 	SignalAutomation                       Signal = "automation"
@@ -128,15 +128,15 @@ const (
 type CheckResult string
 
 const (
-	// CheckResultFound means the group fired on this event; Check.Confidence
-	// says how sure it is.
+	// CheckResultFound means at least one of the group's signals counts on
+	// this event; EventSignalGroup.Confidence says how sure it is.
 	CheckResultFound CheckResult = "found"
-	// CheckResultNotFound means the group was checked and nothing fired. It
-	// does not prove the group absent, and Check.Partial marks an answer some
-	// of whose checks could not run.
+	// CheckResultNotFound means the group was checked and none of its signals
+	// counts. It does not prove the group absent, and EventSignalGroup.Partial
+	// marks an answer some of whose signals could not run.
 	CheckResultNotFound CheckResult = "not_found"
 	// CheckResultNotChecked means the group could not be checked on this
-	// event; Check.Reason says why.
+	// event; EventSignalGroup.Reason says why.
 	CheckResultNotChecked CheckResult = "not_checked"
 )
 
@@ -219,18 +219,41 @@ type EventState string
 
 const (
 	// EventStatePending is accepted and not written yet. A read answers it
-	// with ErrEventPending rather than an event, so a read Event is never in
+	// with ErrEventPending rather than an event, so an EventObject is never in
 	// it.
 	EventStatePending EventState = "pending"
 	// EventStateEnriched is an event whose network lookup ran.
 	EventStateEnriched EventState = "enriched"
 	// EventStateUnavailable is an event whose network lookup could not run;
-	// Event.Reason says why.
+	// EventObject.StateReason says why.
 	EventStateUnavailable EventState = "unavailable"
 )
 
-// AnonymityNetwork is the kind of network that hid the visitor's address. An
-// ordinary consumer connection has none, which Event reports as "".
+// StateReason says why an event is unavailable, as a short stable token. The
+// server may add reasons, so a value with no constant here decodes and is
+// kept as it arrived.
+type StateReason string
+
+const (
+	// StateReasonNoIPDatabase means no address database was available.
+	StateReasonNoIPDatabase StateReason = "no-ip-database"
+	// StateReasonClientAddressUnusable means the request's address could not
+	// be used.
+	StateReasonClientAddressUnusable StateReason = "client-address-unusable"
+	// StateReasonIPDatabaseNotLoaded means the address database was not
+	// loaded yet.
+	StateReasonIPDatabaseNotLoaded StateReason = "ip-database-not-loaded"
+	// StateReasonIPDatabaseRecordUnreadable means the address's record could
+	// not be read.
+	StateReasonIPDatabaseRecordUnreadable StateReason = "ip-database-record-unreadable"
+	// StateReasonNoEnricherConfigured means no address lookup was configured.
+	StateReasonNoEnricherConfigured StateReason = "no-enricher-configured"
+	// StateReasonUnknown means the lookup failed for another reason.
+	StateReasonUnknown StateReason = "unknown"
+)
+
+// AnonymityNetwork is the kind of anonymizing network an address belongs to,
+// the value of EventNetwork.Anonymity.
 type AnonymityNetwork string
 
 const (
@@ -239,6 +262,8 @@ const (
 	AnonymityNetworkVPN     AnonymityNetwork = "vpn"
 	AnonymityNetworkProxy   AnonymityNetwork = "proxy"
 	AnonymityNetworkHosting AnonymityNetwork = "hosting"
+	// AnonymityNetworkNone is an ordinary address, which is most of them.
+	AnonymityNetworkNone AnonymityNetwork = "none"
 )
 
 // VisitorKind is what sort of client made a request.
@@ -270,10 +295,10 @@ const (
 )
 
 // AIAgentID is the fixed identifier of one AI agent, such as
-// AIAgentIDChatGPTAgent. Code compares AIAgent.ID against it, never
-// AIAgent.Name, which is display text. It names a claim, not a verified
+// AIAgentIDChatGPTAgent. Code compares EventAI.ID against it, never
+// EventAI.Name, which is display text. It names a claim, not a verified
 // identity: a decision to let an agent in also checks that
-// AIAgent.Verification.Result is AIVerificationPass.
+// EventAI.Verification.Result is AIVerificationPass.
 type AIAgentID string
 
 // AI agent identifiers, in catalogue order, grouped by provider.
@@ -316,8 +341,8 @@ const (
 )
 
 // AIProvider is the fixed identifier of the company that operates an AI
-// agent, such as AIProviderOpenAI. Code compares AIAgent.Provider against it,
-// never AIAgent.ProviderName, which is display text.
+// agent, such as AIProviderOpenAI. Code compares EventAI.Provider against it,
+// never EventAI.ProviderName, which is display text.
 type AIProvider string
 
 // AI agent provider identifiers, in catalogue order.
@@ -396,9 +421,9 @@ const (
 	EnvironmentDevelopment Environment = "development"
 )
 
-// RiskPlatform is the scoring profile an event was scored under. It is
-// coarser than the SDK platform: a React Native app on iOS is scored as
-// RiskPlatformIOS.
+// RiskPlatform is the platform a report came from, EventDevice.Platform, and
+// the scoring profile an archived EventRiskReport was scored under. It is
+// coarser than the SDK platform: a React Native app on iOS is RiskPlatformIOS.
 type RiskPlatform string
 
 const (
@@ -442,7 +467,7 @@ const (
 	WebhookEnvironmentTest WebhookEnvironment = "test"
 )
 
-// The browsers Event.Agent can name, as plain strings. That field also names
+// The browsers EventDeviceAgent.Name can name, as plain strings. That field also names
 // apps, crawlers, AI agents and tools, so it is not a closed set: compare
 // with these and let any other value through.
 const (
@@ -465,7 +490,7 @@ const (
 	BrowserYandex  = "Yandex Browser"
 )
 
-// OperatingSystem is an operating system Event.OS can name, without a
+// OperatingSystem is an operating system EventDevice.OS can name, without a
 // release.
 type OperatingSystem string
 
@@ -480,9 +505,8 @@ const (
 	OSWindows OperatingSystem = "Windows"
 )
 
-// SDKPlatform is an SDK Event.SDKPlatform can name. It is finer than the
-// scoring profile in Event.Platform: a Flutter app on iOS is scored as
-// RiskPlatformIOS.
+// SDKPlatform is an SDK EventSDK.Platform can name. It is finer than
+// EventDevice.Platform: a Flutter app on iOS comes from RiskPlatformIOS.
 type SDKPlatform string
 
 const (
@@ -521,8 +545,8 @@ const (
 	DeviceKindServer DeviceKind = "server"
 )
 
-// RefusalReason says why identify requests were refused: the reason of an
-// identification.refused webhook.
+// RefusalReason says why identify requests were refused: Refusal.Reason, in
+// an identification.refused webhook.
 type RefusalReason string
 
 const (
@@ -551,8 +575,8 @@ const (
 )
 
 // RateLimitScope names the limit that refused a request:
-// APIError.RateLimitScope, and the scope of an identification.refused webhook
-// for rate_limited.
+// APIError.RateLimitScope, and Refusal.Scope in an identification.refused
+// webhook for rate_limited.
 type RateLimitScope string
 
 const (
